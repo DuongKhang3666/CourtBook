@@ -68,6 +68,7 @@ describe('replacePriceRulesRequestSchema', () => {
     ['an odd price', { pricePerHour: 80_001 }],
     ['a price with decimals', { pricePerHour: 80_000.5 }],
     ['a negative price', { pricePerHour: -2 }],
+    ['a price of 0', { pricePerHour: 0 }],
     ['a start at 5:15', { startMinute: 315 }],
     ['an end before the start', { endMinute: 240 }],
   ])('refuses %s', (_case, change) => {

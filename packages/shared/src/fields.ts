@@ -27,7 +27,7 @@ export const minuteSchema = z
 /** Even, so that half an hour still costs a whole number of VND. */
 export const pricePerHourSchema = z
   .int('Giá phải là số nguyên.')
-  .min(0, 'Giá không được âm.')
+  .min(1, 'Giá phải lớn hơn 0.')
   .max(MAX_PRICE_PER_HOUR, 'Giá quá lớn.')
   .multipleOf(2, 'Giá mỗi giờ phải là số chẵn.');
 

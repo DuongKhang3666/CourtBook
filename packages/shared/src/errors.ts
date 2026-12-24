@@ -30,6 +30,8 @@ export const BUSINESS_ERROR_MESSAGES = {
   TOO_FAR_AHEAD: 'Bạn chỉ đặt được trong 14 ngày tới.',
   PRICE_NOT_SET: 'Khung giờ này chưa có giá nên chưa đặt được.',
   HOLD_EXPIRED: 'Đã hết thời gian giữ chỗ. Vui lòng chọn giờ khác.',
+  // The customer tries to cancel at or after the start time
+  BOOKING_STARTED: 'Đã đến giờ chơi nên không hủy được đơn này.',
 
   // The booking, payment or venue is not in a status that allows this action
   INVALID_STATUS: 'Trạng thái hiện tại không cho phép thao tác này. Vui lòng tải lại trang.',

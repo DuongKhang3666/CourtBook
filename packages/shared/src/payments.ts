@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { idSchema, instantSchema } from './fields';
 
-/** POST /bookings/:id/payments. No request body: the API already knows the amount. */
+/** POST /bookings/:id/payments. No request body: the amount is the deposit saved in the booking. */
 export const createPaymentResponseSchema = z.object({
   paymentId: idSchema,
   txnRef: z.string(),
@@ -18,7 +18,7 @@ export type CreatePaymentResponse = z.infer<typeof createPaymentResponseSchema>;
  */
 export const vnpayCallbackSchema = z.looseObject({
   vnp_TxnRef: z.string(),
-  /** Amount in VND times 100. */
+  /** Deposit in VND times 100. */
   vnp_Amount: z.string().regex(/^\d+$/),
   vnp_ResponseCode: z.string(),
   vnp_TransactionStatus: z.string(),

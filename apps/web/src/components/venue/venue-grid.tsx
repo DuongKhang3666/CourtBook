@@ -1,15 +1,23 @@
-import type { VenueCard as Venue } from '@courtbook/shared';
+import type { Sport, VenueCard as Venue } from '@courtbook/shared';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VenueCard } from './venue-card';
 
 const GRID = 'grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3';
 
-export function VenueGrid({ venues, date }: { venues: Venue[]; date?: string }) {
+export function VenueGrid({
+  venues,
+  date,
+  sport,
+}: {
+  venues: Venue[];
+  date?: string;
+  sport?: Sport;
+}) {
   return (
     <ul className={GRID}>
       {venues.map((venue, index) => (
         <li key={venue.id} className="min-w-0">
-          <VenueCard venue={venue} date={date} eagerImage={index === 0} />
+          <VenueCard venue={venue} date={date} sport={sport} eagerImage={index === 0} />
         </li>
       ))}
     </ul>

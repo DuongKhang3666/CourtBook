@@ -27,9 +27,9 @@ it('counts days across months and years', () => {
 });
 
 it('names dates with their weekday', () => {
-  expect(formatDate('2026-12-24')).toBe('T5 24/12');
-  expect(formatDate('2026-12-27')).toBe('CN 27/12');
-  expect(formatDateFromToday('2026-12-24', '2026-12-24')).toBe('hôm nay, T5 24/12');
-  expect(formatDateFromToday('2026-12-25', '2026-12-24')).toBe('ngày mai, T6 25/12');
-  expect(formatDateFromToday('2026-12-26', '2026-12-24')).toBe('T7 26/12');
+  expect(formatDate('2026-12-24')).toBe('T5\u00a024/12');
+  expect(formatDate('2026-12-27')).toBe('CN\u00a027/12');
+  expect(formatDateFromToday('2026-12-24', '2026-12-24')).toBe('hôm nay, T5\u00a024/12');
+  expect(formatDateFromToday('2026-12-25', '2026-12-24')).toBe('ngày mai, T6\u00a025/12');
+  expect(formatDateFromToday('2026-12-26', '2026-12-24')).toBe('T7\u00a026/12');
 });

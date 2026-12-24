@@ -37,7 +37,8 @@ export const weekdayName = (date: string) => WEEKDAYS[asUtc(date).getUTCDay()]!;
 /** "24/12" */
 export const dayAndMonth = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}`;
 /** "T5 24/12" */
-export const formatDate = (date: string) => `${weekdayName(date)} ${dayAndMonth(date)}`;
+// A no-break space, so that "T6" never ends a line with "25/12" on the next one
+export const formatDate = (date: string) => `${weekdayName(date)}\u00a0${dayAndMonth(date)}`;
 
 /** "hôm nay, T5 24/12", "ngày mai, T6 25/12" or "T7 26/12" */
 export function formatDateFromToday(date: string, today: string) {

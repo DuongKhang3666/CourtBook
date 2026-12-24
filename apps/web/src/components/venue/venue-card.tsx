@@ -1,4 +1,4 @@
-import type { VenueCard as Venue } from '@courtbook/shared';
+import type { Sport, VenueCard as Venue } from '@courtbook/shared';
 import Link from 'next/link';
 import { venueHref } from '@/lib/booking/params';
 import { formatDate, formatMinute, formatMoney } from '@/lib/format';
@@ -13,19 +13,22 @@ import { VenueImage } from './venue-image';
 export function VenueCard({
   venue,
   date,
+  sport,
   eagerImage = false,
 }: {
   venue: Venue;
   /** The searched date. The free times belong to it */
   date?: string;
+  /** The searched sport, if any */
+  sport?: Sport;
   eagerImage?: boolean;
 }) {
-  // A venue with both sports: the data does not say which sport is free, so neither court color
-  // would be honest and the cells are only outlined
-  const slotColor =
-    venue.sports.length === 1
-      ? `text-line ${SPORT_BACKGROUNDS[venue.sports[0]!]}`
-      : 'border border-ink text-ink';
+  // With a sport filter the API gives only times of that sport. Without one, the data does not say
+  // which sport of a two-sport venue is free: neither court color would be honest, so outlined only
+  const slotSport = sport ?? (venue.sports.length === 1 ? venue.sports[0] : undefined);
+  const slotColor = slotSport
+    ? `text-line ${SPORT_BACKGROUNDS[slotSport]}`
+    : 'border border-ink text-ink';
 
   return (
     // `relative`: the link on the name is stretched over the whole card

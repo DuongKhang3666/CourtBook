@@ -8,8 +8,8 @@ const API_BASE = '/api/v1';
 // Generous because a sleeping free-tier server needs a while to wake up
 const TIMEOUT_MS = 60_000;
 
-// A 401 from these is a final answer, not an expired access token
-const NO_REFRESH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+// These create, rotate or end the session. Their errors are final answers: no refresh, no logout.
+const SESSION_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
 
 export type RequestOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -29,7 +29,9 @@ export type ApiClientEnvironment = {
 
 export function createApiClient(env: ApiClientEnvironment) {
   const sessionExpiredListeners = new Set<() => void>();
+  const accountDisabledListeners = new Set<() => void>();
   let pendingRefresh: Promise<boolean> | null = null;
+  let pendingDrop: Promise<void> | null = null;
 
   async function send(path: string, { method = 'GET', body, signal }: RequestOptions) {
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
@@ -47,6 +49,43 @@ export function createApiClient(env: ApiClientEnvironment) {
     }
   }
 
+  function subscribe(listeners: Set<() => void>, listener: () => void) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  /** True when login, logout or a refresh replaced the cookies after `time`, in any tab. */
+  function cookiesChangedSince(time: number) {
+    const changedAt = env.sessionClock.get();
+    return changedAt > time && changedAt <= env.now();
+  }
+
+  /**
+   * The account was locked while signed in. The API now refuses these cookies on every request,
+   * so remove them and tell the app. Call only while holding the lock.
+   */
+  async function dropDisabledSession() {
+    // If this fails the cookies stay, the next request is refused too and tries again
+    const response = await send('/auth/logout', { method: 'POST' }).catch(() => null);
+    if (response?.ok) env.sessionClock.set(env.now());
+    accountDisabledListeners.forEach((listener) => listener());
+  }
+
+  /** Requests that are refused together share one logout. */
+  function endDisabledSession(requestSentAt: number) {
+    pendingDrop ??= env
+      .lock(async () => {
+        // Someone signed in again in the meantime: these are not the cookies that were refused
+        if (!cookiesChangedSince(requestSentAt)) await dropDisabledSession();
+      })
+      .finally(() => {
+        pendingDrop = null;
+      });
+    return pendingDrop;
+  }
+
   /**
    * Gets new cookies after a 401. Returns false when the session is over.
    *
@@ -59,8 +98,7 @@ export function createApiClient(env: ApiClientEnvironment) {
       .lock(async () => {
         // The cookies changed after that request left (another tab, or an earlier refresh):
         // it only needs to be sent again
-        const changedAt = env.sessionClock.get();
-        if (changedAt > requestSentAt && changedAt <= env.now()) return true;
+        if (cookiesChangedSince(requestSentAt)) return true;
 
         const response = await send('/auth/refresh', { method: 'POST' });
         if (response.ok) {
@@ -68,10 +106,11 @@ export function createApiClient(env: ApiClientEnvironment) {
           return true;
         }
         // 401/403 means logged out. Anything else (429, 500) says nothing about the session.
-        if (response.status !== 401 && response.status !== 403) {
-          throw await errorFromResponse(response);
-        }
-        sessionExpiredListeners.forEach((listener) => listener());
+        const error = await errorFromResponse(response);
+        if (response.status !== 401 && response.status !== 403) throw error;
+
+        if (error.code === 'ACCOUNT_DISABLED') await dropDisabledSession();
+        else sessionExpiredListeners.forEach((listener) => listener());
         return false;
       })
       .finally(() => {
@@ -91,15 +130,23 @@ export function createApiClient(env: ApiClientEnvironment) {
   ): Promise<z.output<S>>;
   function request(path: string, options?: RequestOptions): Promise<void>;
   async function request(path: string, options: RequestOptions & { schema?: z.ZodType } = {}) {
-    const sentAt = env.now();
+    const usesSession = !SESSION_PATHS.includes(path);
+    let sentAt = env.now();
     let response = await send(path, options);
 
     // Retried once. A rejected request changed nothing, so sending a POST again is safe.
-    if (response.status === 401 && !NO_REFRESH_PATHS.includes(path)) {
-      if (await refreshSession(sentAt)) response = await send(path, options);
+    if (response.status === 401 && usesSession) {
+      if (await refreshSession(sentAt)) {
+        sentAt = env.now();
+        response = await send(path, options);
+      }
     }
 
-    if (!response.ok) throw await errorFromResponse(response);
+    if (!response.ok) {
+      const error = await errorFromResponse(response);
+      if (error.code === 'ACCOUNT_DISABLED' && usesSession) await endDisabledSession(sentAt);
+      throw error;
+    }
     if (!options.schema) return;
 
     const parsed = options.schema.safeParse(await response.json().catch(() => undefined));
@@ -132,10 +179,12 @@ export function createApiClient(env: ApiClientEnvironment) {
 
     /** Called once when a refresh shows that the user is no longer logged in. */
     onSessionExpired(listener: () => void) {
-      sessionExpiredListeners.add(listener);
-      return () => {
-        sessionExpiredListeners.delete(listener);
-      };
+      return subscribe(sessionExpiredListeners, listener);
+    },
+
+    /** Called when the account is locked. The session cookies have been removed by then. */
+    onAccountDisabled(listener: () => void) {
+      return subscribe(accountDisabledListeners, listener);
     },
   };
 }

@@ -31,8 +31,10 @@ async function fetchCurrentUser(signal: AbortSignal): Promise<User | null> {
     const { user } = await api.request('/auth/me', { schema: authResponseSchema, signal });
     return user;
   } catch (error) {
-    // Not an error for the UI: it simply means "guest"
-    if (error instanceof ApiError && error.status === 401) return null;
+    // Not errors for the UI, both simply mean "guest". A locked account is told so separately.
+    if (error instanceof ApiError && (error.status === 401 || error.code === 'ACCOUNT_DISABLED')) {
+      return null;
+    }
     throw error;
   }
 }
@@ -48,11 +50,20 @@ export function useCurrentUser() {
 
 /** Keeps the cache in step with session changes from elsewhere. Returns an unsubscribe function. */
 export function watchSession(queryClient: QueryClient) {
-  const unsubscribe = api.onSessionExpired(() => {
+  // Turns a signed-in visitor into a guest and throws their data away. Does nothing for a guest,
+  // so a refetch that fails again cannot start a loop.
+  const clearUser = () => {
     // A guest has nothing to clear, and public data may be loading right now
-    if (!queryClient.getQueryData(CURRENT_USER_KEY)) return;
+    if (!queryClient.getQueryData(CURRENT_USER_KEY)) return false;
     queryClient.setQueryData(CURRENT_USER_KEY, null);
     void queryClient.resetQueries(isUserData);
+    return true;
+  };
+
+  const unsubscribeExpired = api.onSessionExpired(clearUser);
+  const unsubscribeDisabled = api.onAccountDisabled(() => {
+    // The other tabs still show the user until they are told
+    if (clearUser()) channel?.postMessage('changed');
   });
 
   // Another tab logged in or out: the cookies changed under us, so load everything again
@@ -60,7 +71,8 @@ export function watchSession(queryClient: QueryClient) {
   channel?.addEventListener('message', onMessage);
 
   return () => {
-    unsubscribe();
+    unsubscribeExpired();
+    unsubscribeDisabled();
     channel?.removeEventListener('message', onMessage);
   };
 }

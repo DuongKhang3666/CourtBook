@@ -90,11 +90,13 @@ export class OwnerVenuesService {
         where: { id },
         data: {
           ...fields,
-          // Editing a rejected venue submits it again
-          ...(saved.status === 'REJECTED' && {
-            status: 'PENDING_APPROVAL',
-            rejectionReason: null,
-          }),
+          // Saving any field of a rejected venue submits it again, an empty body does not. Values
+          // are not compared: after fixing courts or prices, saving the form is how to resubmit.
+          ...(saved.status === 'REJECTED' &&
+            Object.keys(body).length > 0 && {
+              status: 'PENDING_APPROVAL',
+              rejectionReason: null,
+            }),
           ...(imageUrls && { images: { deleteMany: {}, create: toImageRows(imageUrls) } }),
         },
         include: ownerVenueInclude,

@@ -182,6 +182,30 @@ describe('venues', () => {
   });
 });
 
+describe('editing a rejected venue', () => {
+  const rejected = () =>
+    createVenue(app, a.id, { status: 'REJECTED', rejectionReason: 'Thiếu ảnh' });
+
+  // Fields outside the contract are dropped, so such a body is empty too
+  it.each([{}, { status: 'ACTIVE' }])('does not resubmit with the body %o', async (body) => {
+    const venue = await rejected();
+
+    const updated = (await asA().patch(`owner/venues/${venue.id}`).send(body).expect(200)).body;
+
+    expect(updated).toMatchObject({ status: 'REJECTED', rejectionReason: 'Thiếu ảnh' });
+  });
+
+  it('resubmits when a field is saved, even with the same value', async () => {
+    const venue = await rejected();
+
+    const updated = (
+      await asA().patch(`owner/venues/${venue.id}`).send({ name: venue.name }).expect(200)
+    ).body;
+
+    expect(updated).toMatchObject({ status: 'PENDING_APPROVAL', rejectionReason: null });
+  });
+});
+
 describe('courts and price rules', () => {
   it('adds, renames and switches off a court', async () => {
     const venue = await create({ name: 'Courts' });

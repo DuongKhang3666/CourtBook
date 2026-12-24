@@ -23,6 +23,8 @@ export type BarOrder = {
   minutes: number;
   /** Sum of the cell prices, until the API has answered */
   estimate: number;
+  /** The total first shown for this time */
+  previousTotal?: number;
   quote?: QuoteResponse;
   quoteError?: string;
   onRetryQuote: () => void;
@@ -148,10 +150,11 @@ function Stepper({ order }: { order: BarOrder }) {
  * quote arrives the page says it is working rather than guessing.
  */
 function Amounts({ order }: { order: BarOrder }) {
-  const { quote, quoteError, estimate } = order;
+  const { quote, quoteError, estimate, previousTotal = estimate } = order;
+  const total = quote?.totalAmount ?? estimate;
   const waiting = quoteError ? 'Chưa tính được' : 'Đang tính…';
   const rows = [
-    [quote ? 'Tổng tiền' : 'Tạm tính', formatMoney(quote?.totalAmount ?? estimate)],
+    [quote ? 'Tổng tiền' : 'Tạm tính', formatMoney(total)],
     ['Cọc trả online', quote ? formatMoney(quote.depositAmount) : waiting],
     ['Trả tại sân', quote ? formatMoney(quote.payAtVenueAmount) : waiting],
   ];
@@ -165,9 +168,11 @@ function Amounts({ order }: { order: BarOrder }) {
           </div>
         ))}
       </dl>
-      {quote && quote.totalAmount !== estimate && (
-        <p className="type-caption">Giá vừa thay đổi. Số tiền trên là số mới nhất.</p>
-      )}
+      {/* Always there, so that a screen reader hears the sentence when it appears */}
+      <p role="status" className="type-caption font-medium text-warning empty:sr-only">
+        {total !== previousTotal &&
+          `Giá vừa thay đổi: từ ${formatMoney(previousTotal)} thành ${formatMoney(total)}.`}
+      </p>
       {quoteError && (
         <p className="type-caption flex flex-wrap items-center gap-x-2">
           {quoteError}

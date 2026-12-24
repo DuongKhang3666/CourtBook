@@ -9,6 +9,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { useBooking } from '@/lib/booking/api';
 import { serverNow } from '@/lib/booking/grid-slots';
 import { venueHref } from '@/lib/booking/params';
+import { readSeenTotal } from '@/lib/booking/seen-total';
 import { displayStatus } from '@/lib/booking/status';
 import { formatDeadline, formatMoney, vietnamMoment } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
@@ -53,6 +54,8 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
   }
 
   const held = status === 'PENDING_PAYMENT' && booking.holdExpiresAt;
+  // The price can change between the grid and the button. Say so where the new one is shown
+  const seenTotal = page === 'checkout' && held ? readSeenTotal(booking.id) : null;
   const remaining = held ? Date.parse(booking.holdExpiresAt!) - now : 0;
 
   return (
@@ -71,6 +74,15 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
       </div>
 
       {held && <HoldCountdown remaining={remaining} until={booking.holdExpiresAt!} />}
+      {seenTotal !== null && seenTotal !== booking.totalAmount && (
+        <p
+          role="alert"
+          className="rounded-lg border-2 border-warning bg-card p-4 font-medium text-warning"
+        >
+          Giá đã đổi trước khi giữ chỗ: tổng tiền từ {formatMoney(seenTotal)} thành{' '}
+          {formatMoney(booking.totalAmount)}. Số tiền bên dưới là giá mới.
+        </p>
+      )}
       {status === 'EXPIRED' && (
         <div className="flex flex-col items-start gap-3">
           <p>Chỗ không còn được giữ nữa. Giờ này có thể vẫn còn trống nếu bạn đặt lại.</p>

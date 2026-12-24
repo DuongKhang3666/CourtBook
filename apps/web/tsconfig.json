@@ -10,6 +10,8 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "incremental": true,
+    // TypeScript 6 loads no @types packages unless they are listed
+    "types": ["node", "jest"],
     "plugins": [{ "name": "next" }],
     "paths": { "@/*": ["./src/*"] }
   },

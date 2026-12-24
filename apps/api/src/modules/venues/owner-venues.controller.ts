@@ -65,7 +65,7 @@ export class OwnerVenuesController {
   @Patch(':id')
   @ApiOperation({
     summary: 'Change one of my venues',
-    description: 'A REJECTED venue goes back to PENDING_APPROVAL.',
+    description: 'A REJECTED venue goes back to PENDING_APPROVAL, unless the body is empty.',
   })
   @ApiParam({ name: 'id', description: 'Venue id' })
   @ApiOkResponse({ standardSchema: ownerVenueSchema })

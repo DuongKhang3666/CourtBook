@@ -54,6 +54,8 @@ export class VenuesService {
     // Plain string search: "%" and "_" have no special meaning here
     if (q) {
       const wanted = toPlainText(q);
+      // A text of marks only is left empty, and every name includes the empty text
+      if (!wanted) return empty;
       venues = venues.filter((venue) => toPlainText(venue.name).includes(wanted));
     }
 
@@ -66,7 +68,7 @@ export class VenuesService {
     const ids = venues.slice((page - 1) * limit, page * limit).map((venue) => venue.id);
     if (ids.length === 0) return { ...empty, total: venues.length };
     return {
-      items: await this.loadCards(ids, sport, nextSlots),
+      items: await this.loadCards(ids, query, nextSlots),
       page,
       limit,
       total: venues.length,
@@ -85,6 +87,7 @@ export class VenuesService {
       select: {
         id: true,
         name: true,
+        sport: true,
         venueId: true,
         priceRules: { where: { dayType: dayTypeOf(date) }, select: priceRuleSelect },
         bookings: {
@@ -105,7 +108,7 @@ export class VenuesService {
     const result = new Map<string, NextSlots>();
     for (const venue of venues) {
       // One entry per start time: the first court that is free then
-      const courtByStart = new Map<number, string>();
+      const courtByStart = new Map<number, (typeof courts)[number]>();
       for (const court of courtsByVenue.get(venue.id) ?? []) {
         const slots = buildDaySlots({
           date,
@@ -116,7 +119,7 @@ export class VenuesService {
           now,
         });
         for (const start of bookableStarts(slots)) {
-          if (!courtByStart.has(start)) courtByStart.set(start, court.id);
+          if (!courtByStart.has(start)) courtByStart.set(start, court);
         }
       }
       if (courtByStart.size === 0) continue;
@@ -125,7 +128,7 @@ export class VenuesService {
         [...courtByStart]
           .sort(([a], [b]) => a - b)
           .slice(0, MAX_NEXT_SLOTS)
-          .map(([startMinute, courtId]) => ({ courtId, startMinute })),
+          .map(([startMinute, { id, sport }]) => ({ courtId: id, sport, startMinute })),
       );
     }
     return result;
@@ -133,7 +136,7 @@ export class VenuesService {
 
   private async loadCards(
     ids: string[],
-    sport: VenueListQuery['sport'],
+    { sport, date }: VenueListQuery,
     nextSlots: Map<string, NextSlots>,
   ): Promise<VenueCard[]> {
     const rows = await this.prisma.venue.findMany({
@@ -143,7 +146,13 @@ export class VenuesService {
         images: { ...imageQuery, take: 1 },
         courts: {
           where: { isActive: true },
-          select: { sport: true, priceRules: { select: { pricePerHour: true } } },
+          select: {
+            sport: true,
+            priceRules: {
+              where: { dayType: date ? dayTypeOf(date) : undefined },
+              select: priceRuleSelect,
+            },
+          },
         },
       },
     });
@@ -153,10 +162,12 @@ export class VenuesService {
     return ids.flatMap((id) => {
       const venue = byId.get(id);
       if (!venue) return [];
-      // With a sport filter, the price is that of the courts the visitor is looking for
+      // Only prices a visitor can get: the searched sport, and hours when the venue is open
       const prices = venue.courts
         .filter((court) => !sport || court.sport === sport)
-        .flatMap((court) => court.priceRules.map((rule) => rule.pricePerHour));
+        .flatMap((court) => court.priceRules)
+        .filter((rule) => rule.startMinute < venue.closeMinute && rule.endMinute > venue.openMinute)
+        .map((rule) => rule.pricePerHour);
       return {
         id,
         slug: venue.slug,

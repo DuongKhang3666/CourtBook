@@ -9,11 +9,25 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const apiUrl = process.env.API_URL ?? 'http://localhost:4000';
 
+// Sent with every answer of the web server. The API sets its own for requests made directly to it.
+const securityHeaders = [
+  // No other site may show these pages in a frame and trick people into clicking (clickjacking)
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+  { key: 'X-Frame-Options', value: 'DENY' }, // the same for older browsers
+  { key: 'X-Content-Type-Options', value: 'nosniff' }, // do not guess content types
+  // Other sites learn only our domain, not which page or filters the visitor came from
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+];
+
 const nextConfig: NextConfig = {
   turbopack: { root: repoRoot },
   // Both stop `next dev` from writing AGENTS.md, which would show up as an untracked file
   agentRules: false,
   experimental: { agentUpgrade: false },
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }];
+  },
   // The browser calls the API on the web origin, so auth cookies are first-party (spec section 9).
   // Rewrites are fixed at build time: set API_URL before `next build`.
   async rewrites() {

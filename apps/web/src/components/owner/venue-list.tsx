@@ -1,9 +1,11 @@
 'use client';
 
 import type { OwnerVenueListResponse } from '@courtbook/shared';
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorState } from '@/components/error-state';
+import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VenueStatusBadge } from '@/components/venue-status-badge';
 import { useOwnerVenues } from '@/lib/owner/api';
@@ -13,7 +15,13 @@ export function OwnerVenueList() {
 
   return (
     <div className="flex flex-col gap-5">
-      <h1 className="type-page-title">Cơ sở của tôi</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="type-page-title">Cơ sở của tôi</h1>
+        <Link href="/owner/venues/new" prefetch={false} className={buttonVariants()}>
+          <Plus aria-hidden="true" strokeWidth={1.75} />
+          Thêm cơ sở
+        </Link>
+      </div>
       {query.data ? (
         <Venues items={query.data.items} />
       ) : query.error ? (
@@ -37,7 +45,8 @@ function Venues({ items }: { items: OwnerVenueListResponse['items'] }) {
   if (items.length === 0) {
     return (
       <EmptyState>
-        Bạn chưa có cơ sở nào. Cơ sở được quản trị viên duyệt rồi khách mới nhìn thấy.
+        Bạn chưa có cơ sở nào. Bấm "Thêm cơ sở" để bắt đầu; quản trị viên duyệt rồi khách mới nhìn
+        thấy.
       </EmptyState>
     );
   }

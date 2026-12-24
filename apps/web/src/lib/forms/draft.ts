@@ -1,6 +1,6 @@
 // What is half typed survives leaving the page by any way, also "Back", which a page cannot stop.
 // Kept in the tab only. Storage can be blocked: then only the warnings before leaving remain.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const storageKey = (key: string) => `courtbook:draft:${key}`;
 
@@ -38,10 +38,16 @@ export function clearDraft(key: string) {
 export function useDraft<T>(key: string, value: T, dirty: boolean) {
   const [initial] = useState(() => readDraft<T>(key));
   const [discarded, setDiscarded] = useState(false);
+  // After discarding, the form may still hold the text for a moment: do not save it again
+  const blocked = useRef(false);
 
   useEffect(() => {
-    if (dirty) writeDraft(key, value);
-    else clearDraft(key);
+    if (!dirty) {
+      blocked.current = false;
+      clearDraft(key);
+    } else if (!blocked.current) {
+      writeDraft(key, value);
+    }
   });
 
   return {
@@ -49,6 +55,7 @@ export function useDraft<T>(key: string, value: T, dirty: boolean) {
     /** The form shows what was typed last time: say so */
     restored: initial !== null && !discarded && dirty,
     discard: () => {
+      blocked.current = true;
       clearDraft(key);
       setDiscarded(true);
     },

@@ -18,7 +18,7 @@ import {
   lockCourt,
   lockPayment,
 } from '../bookings/booking-transaction';
-import { isPaid, readVnpayQuery, vnpayConfigOf } from './vnpay';
+import { isPaid, isPaidButSuspected, readVnpayQuery, vnpayConfigOf } from './vnpay';
 
 type RspCode = VnpayIpnResponse['RspCode'];
 
@@ -106,14 +106,15 @@ export class IpnService {
     if (Number(callback.vnp_Amount) !== payment.amount * 100) return '04';
     if (payment.status !== PaymentStatus.PENDING) return '02';
 
+    // Without a confirmation the booking stays as it is. A hold keeps its slot until it ends, so
+    // the customer can try again.
     let result: Prisma.PaymentUpdateInput;
-    if (!isPaid(callback)) {
-      // The booking keeps its slot until the hold ends, so the customer can try again
+    if (!isPaid(callback) && !isPaidButSuspected(callback)) {
       result = { status: PaymentStatus.FAILED };
-    } else if (await this.confirm(tx, payment.booking, now)) {
+    } else if (isPaid(callback) && (await this.confirm(tx, payment.booking, now))) {
       result = { status: PaymentStatus.SUCCESS, paidAt: now };
     } else {
-      // The money is here but the booking cannot use it. An admin sends all of it back.
+      // The money was taken but cannot pay for the booking. An admin sends all of it back.
       result = {
         status: PaymentStatus.REFUND_PENDING,
         paidAt: now,

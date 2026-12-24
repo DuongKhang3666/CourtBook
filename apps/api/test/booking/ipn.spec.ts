@@ -18,6 +18,7 @@ let container: StartedPostgreSqlContainer;
 let app: TestApp;
 let prisma: PrismaService;
 let courtId: string;
+let owner: { id: string; cookie: string };
 let customer: Customer;
 let other: Customer;
 
@@ -26,7 +27,7 @@ beforeAll(async () => {
   app = await createTestApp(container.getConnectionUri(), { env: vnpayEnv });
   await app.listen(0);
   prisma = app.get(PrismaService);
-  const owner = await signUp(app, 'owner@example.test', 'OWNER');
+  owner = await signUp(app, 'owner@example.test', 'OWNER');
   courtId = (await createVenue(app, owner.id)).courts[0]!.id;
   [customer, other] = (await createCustomers(app, 2)) as [Customer, Customer];
 }, 180_000);
@@ -169,7 +170,8 @@ describe('a failed payment', () => {
     ['00', '02'],
     ['00', '01'],
     ['99', '00'],
-    ['07', '07'],
+    // This 07 does not say that money was taken, see isPaidButSuspected
+    ['24', '07'],
     ['', ''],
   ])('with code "%s" and status "%s" leaves the booking on hold', async (code, status) => {
     const booking = await unpaid();
@@ -189,6 +191,100 @@ describe('a failed payment', () => {
     const { body } = await api(app, customer.cookie).post(`bookings/${first.booking.id}/payments`);
     expect(await answer(success(body.txnRef))).toBe('00');
     expect(await saved(first)).toEqual({ booking: 'CONFIRMED', payment: 'FAILED' });
+  });
+});
+
+// VNPay took the money and suspects fraud. Decided by the user: never confirm, give it back.
+describe('a payment with code 07', () => {
+  const suspected = (txnRef: string, status = '07') =>
+    success(txnRef, { vnp_ResponseCode: '07', vnp_TransactionStatus: status });
+
+  it.each(['07', '00', '02'])(
+    'and status %s goes back in full, and the booking stays on hold',
+    async (status) => {
+      const booking = await unpaid();
+      expect(await answer(suspected(booking.payment.txnRef, status))).toBe('00');
+      expect(await saved(booking)).toEqual({
+        booking: 'PENDING_PAYMENT',
+        payment: 'REFUND_PENDING',
+      });
+      const row = await prisma.payment.findUniqueOrThrow({ where: { id: booking.payment.id } });
+      expect(row).toMatchObject({
+        refundAmount: 48_000,
+        paidAt: expect.any(Date),
+        responseCode: '07',
+        providerTxnNo: '14226112',
+      });
+
+      expect(await answer(suspected(booking.payment.txnRef, status))).toBe('02');
+      // Not even a success later on can use this payment
+      expect(await answer(success(booking.payment.txnRef))).toBe('02');
+      expect(await prisma.payment.findUniqueOrThrow({ where: { id: row.id } })).toEqual(row);
+    },
+  );
+
+  it('still needs the right signature and amount', async () => {
+    const booking = await unpaid();
+    const { txnRef } = booking.payment;
+    const fields = { vnp_TxnRef: txnRef, vnp_ResponseCode: '07' };
+    expect(await answer(signedQuery(fields, 'other secret'))).toBe('97');
+    expect(await answer(signedQuery({ ...fields, vnp_Amount: '100' }))).toBe('04');
+    expect(await saved(booking)).toEqual({ booking: 'PENDING_PAYMENT', payment: 'PENDING' });
+  });
+
+  it('can be followed by another attempt that confirms the booking', async () => {
+    const first = await unpaid();
+    await answer(suspected(first.payment.txnRef));
+    const { body } = await api(app, customer.cookie).post(`bookings/${first.booking.id}/payments`);
+    expect(await answer(success(body.txnRef))).toBe('00');
+    expect(await saved(first)).toEqual({ booking: 'CONFIRMED', payment: 'REFUND_PENDING' });
+    const second = await prisma.payment.findUniqueOrThrow({ where: { txnRef: body.txnRef } });
+    expect(second).toMatchObject({ status: 'SUCCESS', refundAmount: 0 });
+  });
+
+  it.each(['EXPIRED', 'CANCELLED', 'CONFIRMED'] as const)(
+    'does not change a booking that is %s',
+    async (status) => {
+      const booking = await unpaid({ status });
+      expect(await answer(suspected(booking.payment.txnRef))).toBe('00');
+      expect(await saved(booking)).toEqual({ booking: status, payment: 'REFUND_PENDING' });
+    },
+  );
+
+  it('is no revenue and nothing to refund twice when the booking is cancelled', async () => {
+    const created = await unpaid();
+    await answer(suspected(created.payment.txnRef));
+    const { body } = await api(app, customer.cookie).post(`bookings/${created.booking.id}/cancel`);
+    expect(body.status).toBe('CANCELLED');
+    expect(body.payments).toEqual([
+      expect.objectContaining({ status: 'REFUND_PENDING', amount: 48_000, refundAmount: 48_000 }),
+    ]);
+    const day = dateIn(1);
+    const report = await api(app, owner.cookie)
+      .get('owner/reports/summary')
+      .query({ from: day, to: day });
+    expect(report.body).toMatchObject({ revenue: 0, bookingCount: 0 });
+  });
+
+  // The web app has no other way to tell why money goes back. Do not break this.
+  it('is before the end of the hold, and money that came too late never is', async () => {
+    const paidInTime = async ({ booking }: Awaited<ReturnType<typeof unpaid>>) => {
+      const { body } = await api(app, customer.cookie).get(`bookings/${booking.id}`);
+      expect(body.payments[0].status).toBe('REFUND_PENDING');
+      return body.payments[0].paidAt < body.holdExpiresAt;
+    };
+    const suspicious = await unpaid();
+    await answer(suspected(suspicious.payment.txnRef));
+    expect(await paidInTime(suspicious)).toBe(true);
+    await prisma.booking.update({
+      where: { id: suspicious.booking.id },
+      data: { status: 'EXPIRED' },
+    });
+
+    const late = await unpaid({ status: 'EXPIRED', holdExpiresAt: new Date() });
+    await createBooking(app, { courtId, userId: other.id }, dateIn(1), 1080, 1140);
+    await answer(success(late.payment.txnRef));
+    expect(await paidInTime(late)).toBe(false);
   });
 });
 

@@ -73,6 +73,13 @@ function vnpayAddressOf(ipAddress: string): string {
   return address.length < 7 ? '127.0.0.1' : address;
 }
 
+/**
+ * "The money was taken. The transaction is suspected of fraud", says the list of codes of VNPay.
+ * Only vnp_ResponseCode 07 says both. vnp_TransactionStatus also has a 07, but that one does not
+ * say whether money was taken, so it is not looked at.
+ */
+export const isPaidButSuspected = (callback: VnpayCallback) => callback.vnp_ResponseCode === '07';
+
 /** Both codes must be 00. One of them alone also occurs when the money did not arrive. */
 export const isPaid = (callback: VnpayCallback) =>
   callback.vnp_ResponseCode === '00' && callback.vnp_TransactionStatus === '00';

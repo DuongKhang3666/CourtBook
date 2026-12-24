@@ -1,0 +1,54 @@
+import type { Booking } from '@courtbook/shared';
+import type { Prisma } from '../../generated/prisma/client';
+import { cancellationAt, statusAt } from './booking-rules';
+
+export const bookingInclude = {
+  court: {
+    select: {
+      id: true,
+      name: true,
+      sport: true,
+      venue: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          address: true,
+          district: true,
+          city: true,
+          phone: true,
+        },
+      },
+    },
+  },
+  payments: { orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] },
+} satisfies Prisma.BookingInclude;
+
+type BookingRow = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
+
+const toText = (date: Date | null) => date?.toISOString() ?? null;
+
+/** The customer's view of a booking at `now`. The controller drops every field not in the schema. */
+export function toBooking(row: BookingRow, now: Date): Booking {
+  const { venue, ...court } = row.court;
+  return {
+    ...row,
+    status: statusAt(row, now),
+    startAt: row.startAt.toISOString(),
+    endAt: row.endAt.toISOString(),
+    holdExpiresAt: toText(row.holdExpiresAt),
+    cancelledAt: toText(row.cancelledAt),
+    createdAt: row.createdAt.toISOString(),
+    payAtVenueAmount: row.totalAmount - row.depositAmount,
+    venue,
+    court,
+    payments: row.payments.map((payment) => ({
+      ...payment,
+      createdAt: payment.createdAt.toISOString(),
+      paidAt: toText(payment.paidAt),
+      refundedAt: toText(payment.refundedAt),
+    })),
+    cancellation: cancellationAt(row, row.payments, now),
+    serverTime: now.toISOString(),
+  };
+}

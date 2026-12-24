@@ -139,8 +139,9 @@ it('documents every catalog endpoint in Swagger', async () => {
     .filter(([path]) => /venues|courts/.test(path))
     .flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method} ${path}`));
 
-  expect(documented.sort()).toEqual(
-    [
+  // Other modules add routes under /venues and /courts too. route-access.spec.ts checks every route.
+  expect(documented).toEqual(
+    expect.arrayContaining([
       'get /api/v1/venues',
       'get /api/v1/venues/districts',
       'get /api/v1/venues/{slug}',
@@ -154,6 +155,6 @@ it('documents every catalog endpoint in Swagger', async () => {
       'get /api/v1/admin/venues',
       'post /api/v1/admin/venues/{id}/approve',
       'post /api/v1/admin/venues/{id}/reject',
-    ].sort(),
+    ]),
   );
 });

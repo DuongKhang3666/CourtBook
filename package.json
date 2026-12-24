@@ -1,0 +1,36 @@
+{
+  "name": "courtbook",
+  "private": true,
+  "packageManager": "pnpm@10.15.0",
+  "engines": {
+    "node": ">=24.11.0",
+    "pnpm": ">=10.15.0"
+  },
+  "scripts": {
+    "build:shared": "pnpm --filter @courtbook/shared build",
+    "dev": "pnpm setup:deps && pnpm --parallel -r dev",
+    "setup:deps": "pnpm db:generate && pnpm build:shared",
+    "build": "pnpm setup:deps && pnpm --filter \"./apps/*\" build",
+    "lint": "pnpm setup:deps && eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm setup:deps && pnpm -r typecheck",
+    "test": "pnpm setup:deps && pnpm -r test",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:generate": "pnpm --filter @courtbook/api db:generate",
+    "db:migrate": "pnpm --filter @courtbook/api db:migrate",
+    "db:deploy": "pnpm --filter @courtbook/api db:deploy",
+    "db:studio": "pnpm --filter @courtbook/api db:studio"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@next/eslint-plugin-next": "^16.5.3",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.1",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

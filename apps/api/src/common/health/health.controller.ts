@@ -16,7 +16,7 @@ export class HealthController {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
     } catch (error) {
-      this.logger.error(error instanceof Error ? error.message : String(error));
+      this.logger.error(error);
       throw new AppException(
         'DATABASE_UNAVAILABLE',
         'Hệ thống đang tạm gián đoạn. Vui lòng thử lại sau.',

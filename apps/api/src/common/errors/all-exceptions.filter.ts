@@ -1,6 +1,7 @@
 import type { ErrorCode, ErrorResponse } from '@courtbook/shared';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { describeError } from '../logging/describe-error';
 import { AppException } from './app.exception';
 
 type DefaultError = { code: ErrorCode; message: string };
@@ -33,7 +34,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     // Full details stay in the server log. The query string is left out because it may hold tokens.
     if (status >= 500) {
-      this.logger.error(`[${requestId}] ${request.method} ${request.path}`, describe(exception));
+      this.logger.error(
+        `[${requestId}] ${request.method} ${request.path}`,
+        describeError(exception),
+      );
     }
 
     // Only AppException carries text meant for the client. Everything else gets a safe default.
@@ -55,19 +59,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
   }
 }
 
-function describe(exception: unknown): string {
-  if (!(exception instanceof Error)) return String(exception);
-  // Prisma prints the whole query in this error, which can include emails and password hashes
-  if (exception.name === 'PrismaClientValidationError') {
-    const frames = (exception.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line));
-    return [`${exception.name} (message hidden: it repeats the query data)`, ...frames].join('\n');
-  }
-  return exception.stack ?? exception.message;
-}
-
+// Nest has already turned errors from Express itself (bad JSON, body too large) into HttpException.
+// A `status` property on any other error says nothing about our response, so it is a 500.
 function statusOf(exception: unknown): number {
-  if (exception instanceof HttpException) return exception.getStatus();
-  // Errors from Express middleware (bad JSON, body too large) carry their own 4xx status
-  const status = (exception as { status?: unknown } | null)?.status;
-  return typeof status === 'number' && status >= 400 && status < 500 ? status : 500;
+  return exception instanceof HttpException ? exception.getStatus() : 500;
 }

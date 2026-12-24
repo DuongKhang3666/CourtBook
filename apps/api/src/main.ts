@@ -6,6 +6,14 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { validateEnv, type Env } from './common/config/env';
 import { configureApp } from './common/configure-app';
+import { describeError } from './common/logging/describe-error';
+import { SafeLogger } from './common/logging/safe-logger';
+
+// Without this, Node prints a crashing error with all its properties, database rows included
+process.on('uncaughtException', (error) => {
+  new Logger('Process').fatal(describeError(error));
+  process.exit(1);
+});
 
 async function bootstrap() {
   // Local development reads the root .env; hosting platforms set real environment variables
@@ -21,7 +29,7 @@ async function bootstrap() {
     process.exit(1);
   }
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { logger: new SafeLogger() });
   configureApp(app);
   await app.listen(env.PORT);
   new Logger('Bootstrap').log(`API listening on http://localhost:${env.PORT}`);

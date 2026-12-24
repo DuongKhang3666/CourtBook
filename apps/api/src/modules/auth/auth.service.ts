@@ -7,18 +7,22 @@ import {
 } from '@courtbook/shared';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../common/errors/app.exception';
-import { UsersService } from '../users/users.service';
+import { type Account, UsersService } from '../users/users.service';
+import { LoginAttempts } from './login-attempts';
+import { PasswordQueue } from './password-queue';
 import { hashPassword, verifyPassword } from './passwords';
 import { accountDisabled, SessionsService, type SessionTokens } from './sessions.service';
 
 @Injectable()
 export class AuthService {
-  // The hash of a password nobody knows, see login()
+  // The hash of a password nobody knows, see checkPassword()
   private readonly unknownUserHash = hashPassword(randomUUID());
 
   constructor(
     private readonly users: UsersService,
     private readonly sessions: SessionsService,
+    private readonly attempts: LoginAttempts,
+    private readonly queue: PasswordQueue,
   ) {}
 
   /** Creates the account and signs in. */
@@ -28,7 +32,7 @@ export class AuthService {
   ): Promise<{ user: User; tokens: SessionTokens }> {
     const user = await this.users.create({
       ...profile,
-      passwordHash: await hashPassword(password),
+      passwordHash: await this.queue.run(() => hashPassword(password)),
     });
     return { user, tokens: await this.sessions.start(user.id, previousRefreshToken) };
   }
@@ -37,13 +41,12 @@ export class AuthService {
     { email, password }: LoginRequest,
     previousRefreshToken: unknown,
   ): Promise<{ user: User; tokens: SessionTokens }> {
-    const account = await this.users.findCredentials(email);
+    // Both limits come first, so that a refused request costs neither a query nor a hash
+    const account = await this.attempts.limit(email, () =>
+      this.queue.run(() => this.checkPassword(email, password)),
+    );
 
-    // Also hash when the email is unknown. A faster answer would reveal which emails exist.
-    const passwordHash = account?.passwordHash ?? (await this.unknownUserHash);
-    const isCorrect = await verifyPassword(passwordHash, password);
-
-    if (!account || !isCorrect) {
+    if (!account) {
       throw new AppException(
         'INVALID_CREDENTIALS',
         BUSINESS_ERROR_MESSAGES.INVALID_CREDENTIALS,
@@ -55,5 +58,15 @@ export class AuthService {
 
     const tokens = await this.sessions.start(account.user.id, previousRefreshToken);
     return { user: account.user, tokens };
+  }
+
+  /** The account, or null when the email or the password is wrong. */
+  private async checkPassword(email: string, password: string): Promise<Account | null> {
+    const account = await this.users.findCredentials(email);
+
+    // Also hash when the email is unknown. A faster answer would reveal which emails exist.
+    const passwordHash = account?.passwordHash ?? (await this.unknownUserHash);
+    const isCorrect = await verifyPassword(passwordHash, password);
+    return isCorrect ? account : null;
   }
 }

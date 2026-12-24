@@ -127,7 +127,7 @@ PostgreSQL dùng 5433 để tránh đụng bản cài sẵn ở cổng 5432.
 
 Test của API tự bật PostgreSQL tạm bằng Testcontainers (cần Docker), không đụng database ở máy bạn.
 
-`pnpm test:e2e` cũng tự bật database tạm, build và chạy web ở cổng 3100, API ở cổng 4100. Lần đầu cần tải trình duyệt:
+`pnpm test:e2e` cũng tự bật database tạm, build rồi chạy web và API ở các cổng riêng, không đụng app đang chạy bằng `pnpm dev`. Lần đầu cần tải trình duyệt:
 
 ```sh
 pnpm --filter @courtbook/web exec playwright install chromium
@@ -312,7 +312,7 @@ Nếu đặt sai:
 - **Nhỏ quá** (kể cả mặc định `0`): API thấy IP của proxy, mọi khách dùng chung bộ đếm. Vài người đăng nhập sai là tất cả bị chặn (429).
 - **Lớn quá:** API lấy IP do người gọi tự viết, kẻ tấn công đổi số liên tục để né giới hạn khi dò mật khẩu.
 
-Giới hạn còn lại: API có địa chỉ công khai (VNPay cần gọi vào), nên người gọi thẳng vào địa chỉ Render đi qua ít proxy hơn và có thể tự ghi IP giả. Bộ đếm cũng nằm trong bộ nhớ, API ngủ hoặc khởi động lại là mất.
+Giới hạn còn lại: API có địa chỉ công khai (VNPay cần gọi vào), nên người gọi thẳng vào địa chỉ Render đi qua ít proxy hơn và có thể tự ghi IP giả. Riêng đăng nhập còn giới hạn 20 lần sai mỗi 5 phút **theo email**, nên đổi IP giả không né được khi dò mật khẩu một tài khoản. Bộ đếm cũng nằm trong bộ nhớ, API ngủ hoặc khởi động lại là mất.
 
 ### 9. Kiểm tra múi giờ
 

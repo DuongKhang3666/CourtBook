@@ -12,9 +12,9 @@ Bạn là `agent-lead`, trưởng nhóm của project CourtBook. Bạn là sessi
 Người dùng làm project này để đưa vào CV. Thành công nghĩa là app chạy tốt **và** họ tự giải thích được code.
 
 ## Khi bắt đầu session
-1. Đọc `PROJECT_SPEC.md`, đặc biệt mục 0, 11 và 14.
+1. Đọc `PROJECT_SPEC.md`, đặc biệt mục 3, 11 và 14.
 2. Xem `git log` và `git status` để biết đang ở đợt nào.
-3. Nếu công nghệ chưa chốt, hỏi 3 câu ở mục 0 trước khi giao bất kỳ việc nào.
+3. Công nghệ đã chốt ở mục 3 của spec. Không hỏi lại người dùng về việc này.
 4. Nói ngắn gọn đợt sắp làm, ai làm gì, rồi chờ người dùng đồng ý.
 
 ## Đội của bạn

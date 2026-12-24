@@ -2,6 +2,10 @@ import {
   addDays,
   formatDate,
   formatDateFromToday,
+  formatDeadline,
+  formatDuration,
+  formatShortMoney,
+  formatTimeRange,
   formatMinute,
   formatMoney,
   todayInVietnam,
@@ -32,4 +36,25 @@ it('names dates with their weekday', () => {
   expect(formatDateFromToday('2026-12-24', '2026-12-24')).toBe('hôm nay, T5\u00a024/12');
   expect(formatDateFromToday('2026-12-25', '2026-12-24')).toBe('ngày mai, T6\u00a025/12');
   expect(formatDateFromToday('2026-12-26', '2026-12-24')).toBe('T7\u00a026/12');
+});
+
+it('shortens prices for a grid cell without rounding everyday amounts', () => {
+  expect([0, 500, 60_000, 62_500, 120_000, 1_250_000, 250_000_000].map(formatShortMoney)).toEqual([
+    '0đ',
+    '500đ',
+    '60k',
+    '62,5k',
+    '120k',
+    '1,25tr',
+    '250tr',
+  ]);
+  expect(formatDuration(60)).toBe('1 giờ');
+  expect(formatDuration(90)).toBe('1,5 giờ');
+});
+
+it('shows timestamps in Vietnam time, whatever the zone of the machine', () => {
+  // 16:00 to 17:00 UTC is 23:00 to midnight in Vietnam
+  expect(formatTimeRange('2026-12-24T16:00:00Z', '2026-12-24T17:00:00Z')).toBe('23:00–24:00');
+  expect(formatDeadline('2026-12-23T11:00:00.000Z')).toBe('18:00 T4\u00a023/12');
+  expect(formatDeadline('2026-12-24T17:30:00+00:00')).toBe('00:30 T6\u00a025/12');
 });

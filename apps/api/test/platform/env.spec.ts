@@ -18,6 +18,21 @@ describe('validateEnv', () => {
     expect(env.VNP_PAY_URL).toBeUndefined();
   });
 
+  it('has safe defaults for the proxy, rate limit and scheduler settings', () => {
+    const env = validateEnv({ ...valid, RATE_LIMIT_ENABLED: '' });
+
+    expect(env.TRUST_PROXY_HOPS).toBe(0);
+    expect(env.RATE_LIMIT_ENABLED).toBe(true);
+    expect(env.SCHEDULER_ENABLED).toBe(true);
+  });
+
+  it('reads "false" as off and rejects other words', () => {
+    expect(validateEnv({ ...valid, SCHEDULER_ENABLED: 'false' }).SCHEDULER_ENABLED).toBe(false);
+    expect(() => validateEnv({ ...valid, RATE_LIMIT_ENABLED: 'maybe' })).toThrow(
+      /RATE_LIMIT_ENABLED: must be true or false/,
+    );
+  });
+
   it('names every missing variable', () => {
     expect(() => validateEnv({})).toThrow(
       /DATABASE_URL: is missing[\s\S]*JWT_ACCESS_SECRET: is missing[\s\S]*API_URL: is missing/,

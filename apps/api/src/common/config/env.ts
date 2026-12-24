@@ -5,6 +5,12 @@ const secret = z.string().min(32, 'must be at least 32 characters');
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
+// On unless explicitly set to false
+const flag = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.stringbool({ error: 'must be true or false' }).default(true),
+);
+
 const envSchema = z.object({
   DATABASE_URL: z.url({
     protocol: /^postgres(ql)?$/,
@@ -15,6 +21,10 @@ const envSchema = z.object({
   WEB_ORIGIN: z.url({ protocol: /^https?$/, error: 'must be an http(s) URL' }),
   API_URL: z.url({ protocol: /^https?$/, error: 'must be an http(s) URL' }),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  // Number of reverse proxies in front of the API, used to find the real client IP
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  RATE_LIMIT_ENABLED: flag,
+  SCHEDULER_ENABLED: flag,
   // Required from milestone 6 on
   VNP_TMN_CODE: optional(z.string()),
   VNP_HASH_SECRET: optional(z.string()),

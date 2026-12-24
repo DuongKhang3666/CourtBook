@@ -3,7 +3,7 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { createTestApp } from '../helpers/app';
+import { createTestApp, testEnv } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
 
 describe('API with a real PostgreSQL', () => {
@@ -54,6 +54,7 @@ describe('API with a real PostgreSQL', () => {
   it('answers malformed JSON with 400 in the common error format', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/health')
+      .set('Origin', testEnv.WEB_ORIGIN)
       .set('Content-Type', 'application/json')
       .send('{"broken":')
       .expect(400);

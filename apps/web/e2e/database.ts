@@ -21,3 +21,13 @@ export function lockAccount(email: string) {
   const result = runSql(`UPDATE users SET is_active = false WHERE email = :'email';`, { email });
   if (result !== 'UPDATE 1') throw new Error(`No account ${email}: ${result}`);
 }
+
+/** The unpaid holds of this customer run out now instead of in 10 minutes. No job runs here. */
+export function endHolds(email: string) {
+  const result = runSql(
+    `UPDATE bookings SET hold_expires_at = now()
+     WHERE status = 'PENDING_PAYMENT' AND user_id = (SELECT id FROM users WHERE email = :'email');`,
+    { email },
+  );
+  if (!/^UPDATE [1-9]/.test(result)) throw new Error(`No holds of ${email}: ${result}`);
+}

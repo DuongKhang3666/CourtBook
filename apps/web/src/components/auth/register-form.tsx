@@ -102,8 +102,8 @@ export function RegisterForm() {
         {...register('password')}
       />
       {serverError.formError && <FormError error={serverError.formError} />}
-      <SubmitButton pending={formState.isSubmitting} pendingLabel="Đang tạo tài khoản…">
-        Tạo tài khoản
+      <SubmitButton pending={formState.isSubmitting} pendingLabel="Đang đăng ký…">
+        Đăng ký
       </SubmitButton>
       <p className="flex flex-wrap items-center gap-x-1">
         Đã có tài khoản?

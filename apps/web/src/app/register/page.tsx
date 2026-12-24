@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: 'Đăng ký' };
 
 export default function RegisterPage() {
   return (
-    <AuthPage title="Tạo tài khoản" fieldCount={5}>
+    <AuthPage title="Đăng ký" fieldCount={5}>
       <RegisterForm />
     </AuthPage>
   );

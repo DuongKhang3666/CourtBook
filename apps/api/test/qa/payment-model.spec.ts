@@ -97,18 +97,25 @@ class Model {
     return '00';
   }
 
+  /** What the customer would get back now, or null when it is too late to cancel. */
+  refundOf(booking: ModelBooking): number | null {
+    const isOpen = ['PENDING_PAYMENT', 'CONFIRMED'].includes(this.statusOf(booking));
+    const left = booking.start - this.now;
+    if (!isOpen || left <= 0) return null;
+    const paid = booking.payments.find((payment) => payment.status === 'SUCCESS')?.amount ?? 0;
+    return left >= 24 * HOUR ? paid : left >= 6 * HOUR ? Math.ceil(paid / 2) : 0;
+  }
+
   /** Returns the HTTP status. */
   cancel(booking: ModelBooking): number {
-    const status = this.statusOf(booking);
-    if (status === 'CANCELLED') return 200;
-    if (status === 'EXPIRED' || status === 'COMPLETED' || booking.start <= this.now) return 409;
+    if (booking.state === 'CANCELLED') return 200;
+    const refund = this.refundOf(booking);
+    if (refund === null) return 409;
     booking.state = 'CANCELLED';
-    const left = booking.start - this.now;
-    const share = left >= 24 * HOUR ? 2 : left >= 6 * HOUR ? 1 : 0; // halves of the deposit
     const paid = booking.payments.find((payment) => payment.status === 'SUCCESS');
-    if (paid && share > 0) {
+    if (paid && refund > 0) {
       paid.status = 'REFUND_PENDING';
-      paid.refundAmount = share === 2 ? paid.amount : Math.ceil(paid.amount / 2);
+      paid.refundAmount = refund;
     }
     return 200;
   }
@@ -191,6 +198,15 @@ async function play(seed: number) {
     const back =
       deposit && `, ${(deposit.refundAmount / deposit.amount) * 100}% of the deposit back`;
     return `cancel ${status}${back ?? ''}`;
+  }
+
+  /** The page of the booking promises a refund before the customer cancels. */
+  async function look(booking: ModelBooking) {
+    const { body } = await api(app, await signedIn(booking.customer)).get(`bookings/${booking.id}`);
+    const refund = model.refundOf(booking);
+    expect(body.status).toBe(model.statusOf(booking));
+    expect(body.cancellation?.refundAmount ?? null).toBe(refund);
+    return `look ${body.status}`;
   }
 
   const events: Record<string, () => Promise<string | undefined>> = {
@@ -309,14 +325,24 @@ async function play(seed: number) {
       return 'return';
     },
 
-    /** Exactly at a moment at which the refund changes, or one millisecond before it. */
+    /** Exactly at a moment at which the answer changes, or one millisecond before it. */
     async 'cancel at a limit'() {
-      const booking = pick(model.bookings.filter((one) => model.statusOf(one) === 'CONFIRMED'));
+      const open = model.bookings.filter((one) => model.refundOf(one) !== null);
+      const booking = pick(open);
       if (!booking) return;
-      const limit = booking.start - pick([24, 6, 0])! * HOUR - random(2);
+      const limit =
+        booking.state === 'WAITING'
+          ? booking.holdEnds - random(2)
+          : booking.start - pick([24, 6, 0])! * HOUR - random(2);
       if (limit <= model.now) return;
       jest.setSystemTime((model.now = limit));
+      await look(booking);
       return cancel(booking);
+    },
+
+    async look() {
+      const booking = pick(model.bookings);
+      return booking && look(booking);
     },
 
     async cancel() {
@@ -367,7 +393,7 @@ async function play(seed: number) {
     ...Array(4).fill('wait'),
     ...Array(2).fill('cancel'),
     ...Array(2).fill('cancel at a limit'),
-    ...['job', 'report again', 'fail after success', 'forge'],
+    ...['job', 'look', 'report again', 'fail after success', 'forge'],
     ...['open the return address', 'cancel or pay for somebody else'],
   ] as string[];
 

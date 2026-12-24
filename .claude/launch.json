@@ -1,0 +1,21 @@
+{
+  // The preview passes its port as PORT, and the API also reads PORT. One entry per app, so that
+  // each gets its own. In a normal terminal, `pnpm dev` still starts everything.
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@courtbook/api", "dev"],
+      "port": 4000,
+      "autoPort": false
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@courtbook/web", "dev"],
+      "port": 3000,
+      "autoPort": false
+    }
+  ]
+}

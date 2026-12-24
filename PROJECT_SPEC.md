@@ -201,7 +201,7 @@ CREATE TABLE bookings (
 
 > Đã chạy thử đoạn SQL này trên PostgreSQL 19: 100 request đồng thời vào các khung giờ chồng nhau, lặp 10 lần, lần nào cũng chỉ 1 thành công và 99 nhận lỗi `23P01`. Đây là thử ở mức database. Project vẫn phải có test riêng qua API.
 >
-> Đo lại trong project: luôn chỉ 1 đơn thành công, nhưng khi `INSERT` thẳng, có lượt các request deadlock lẫn nhau và mất hơn 90 giây. Vì vậy luồng ở 6.1 khóa dòng `courts` trước. Constraint bảo đảm đúng, khóa bảo đảm nhanh.
+> Đo lại trong project: luôn chỉ 1 đơn thành công, nhưng khi `INSERT` thẳng, có lượt các request deadlock lẫn nhau và mất hơn 90 giây. Constraint quyết định ai được sân. Khóa ở luồng 6.1 có việc khác: khóa `users` để đếm đúng giới hạn đơn chờ, khóa `courts` để giá và trạng thái sân không đổi giữa chừng. Đo ở đợt 4: bỏ khóa `courts` vẫn không trùng lịch và không chậm hơn, nên đừng giải thích là khóa cho nhanh.
 
 **Vì sao không kiểm tra bằng `SELECT` rồi `INSERT`:** hai request có thể cùng thấy trống rồi cùng ghi. Constraint để database quyết định, nên vẫn đúng khi chạy nhiều server. `UNIQUE(court_id, start_at)` cũng không đủ, vì không bắt được 18:00–20:00 trùng 19:00–21:00.
 
@@ -215,7 +215,8 @@ CREATE TABLE bookings (
 1. Kiểm tra đầu vào, sân đang hoạt động, giờ mở cửa và giới hạn đơn chờ.
 2. Tính giá và tiền cọc ở backend.
 3. Mở transaction:
-   - Khóa dòng `users` của khách, rồi khóa dòng `courts` bằng `SELECT ... FOR NO KEY UPDATE`. Khóa `users` để giới hạn 2 đơn chờ không bị vượt khi gửi đồng thời, khóa `courts` để tránh deadlock. Mọi luồng khóa theo cùng thứ tự này.
+   - Xem nhanh giờ này đã có người khác giữ chưa, có thì trả `SLOT_TAKEN` ngay, không phải chờ khóa. Đây chỉ là đường tắt, constraint vẫn là nơi quyết định.
+   - Khóa dòng `users` của khách, rồi khóa dòng `courts` bằng `SELECT ... FOR NO KEY UPDATE`. Khóa `users` để giới hạn 2 đơn chờ không bị vượt khi gửi đồng thời, khóa `courts` để giá và trạng thái sân không đổi trong lúc tạo đơn. Mọi luồng khóa theo cùng thứ tự này để tránh deadlock.
    - Chuyển đơn `PENDING_PAYMENT` đã quá hạn và chồng giờ này sang `EXPIRED`.
    - `INSERT` đơn mới với `hold_expires_at = now() + 10 phút`.
 4. Lỗi `23P01`: trả HTTP 409, mã `SLOT_TAKEN`.

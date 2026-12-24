@@ -57,6 +57,25 @@ test('from the home page to a free hour of a court', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Đặt sân' })).toContainText(times[2]!);
 });
 
+test('the free times of a two-sport venue say which sport they are', async ({ page }) => {
+  await page.goto('/venues');
+  const date = await pickTomorrow(page);
+  await page.goto(`/venues?q=ben+gio&date=${date}`);
+
+  const response = await page.request.get(`/api/v1/venues?q=ben+gio&date=${date}`);
+  const venue = ((await response.json()) as VenueListResponse).items[0]!;
+  expect(venue.sports).toHaveLength(2);
+  expect(venue.nextSlots.length).toBeGreaterThan(0);
+
+  const slots = cards(page).first().getByRole('listitem').getByRole('link');
+  await expect(slots).toHaveCount(venue.nextSlots.length);
+  for (const [index, { sport }] of venue.nextSlots.entries()) {
+    const label = sport === 'BADMINTON' ? 'Cầu lông' : 'Pickleball';
+    await expect(slots.nth(index)).toContainText(label);
+    await expect(slots.nth(index)).toHaveAccessibleName(new RegExp(`^\\d\\d:\\d\\d, ${label}, `));
+  }
+});
+
 test('Back returns to the search, and its link shows the same list to someone else', async ({
   page,
   browser,

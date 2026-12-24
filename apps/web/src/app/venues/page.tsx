@@ -108,7 +108,7 @@ async function Results({ filters, today }: { filters: VenueFilters; today: strin
           Danh sách không dài đến trang {page}.
         </EmptyState>
       ) : (
-        <VenueGrid venues={items} date={date} sport={filters.sport} />
+        <VenueGrid venues={items} date={date} />
       )}
       {items.length > 0 && (
         <Pagination

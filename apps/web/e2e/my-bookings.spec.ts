@@ -150,7 +150,7 @@ test('the header fits a 360px phone and owners get no "my bookings"', async ({ p
   await context.clearCookies();
   await page.goto('/login');
   await fillLogin(page, 'demo.chusan1@example.test', 'courtbook-demo');
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/owner/venues');
   await expect(page.getByRole('link', { name: 'Đơn của tôi' })).toHaveCount(0);
   await page.goto('/me/bookings');
   await expect(

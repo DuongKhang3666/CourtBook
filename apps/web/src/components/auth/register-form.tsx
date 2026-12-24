@@ -11,7 +11,7 @@ import { TextField } from '@/components/form/text-field';
 import { authHref } from '@/lib/auth/return-path';
 import { useRegister } from '@/lib/auth/session';
 import { useRedirectWhenSignedIn } from './use-redirect-when-signed-in';
-import { useServerError } from './use-server-error';
+import { useServerError } from '@/components/form/use-server-error';
 
 const ROLE_OPTIONS = [
   { value: UserRole.CUSTOMER, label: 'Khách đặt sân', description: 'Tìm giờ trống và đặt sân' },

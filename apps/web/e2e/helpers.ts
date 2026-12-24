@@ -13,10 +13,14 @@ export const newAccount = (): Account => {
 };
 
 /** Creates an account through the API. The browser is then signed in, like after the form. */
-export async function signUp(context: BrowserContext, account = newAccount()) {
+export async function signUp(
+  context: BrowserContext,
+  account = newAccount(),
+  role: 'CUSTOMER' | 'OWNER' = 'CUSTOMER',
+) {
   const response = await context.request.post('/api/v1/auth/register', {
     headers: { Origin: WEB_URL },
-    data: { ...account, password: PASSWORD, phone: '0900000000', role: 'CUSTOMER' },
+    data: { ...account, password: PASSWORD, phone: '0900000000', role },
   });
   expect(response.status()).toBe(201);
   return account;

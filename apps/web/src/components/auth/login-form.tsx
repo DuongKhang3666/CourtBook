@@ -13,7 +13,7 @@ import { ApiError } from '@/lib/api';
 import { authHref } from '@/lib/auth/return-path';
 import { useLogin } from '@/lib/auth/session';
 import { useRedirectWhenSignedIn } from './use-redirect-when-signed-in';
-import { useServerError } from './use-server-error';
+import { useServerError } from '@/components/form/use-server-error';
 
 export function LoginForm() {
   const { isSignedIn, next } = useRedirectWhenSignedIn();

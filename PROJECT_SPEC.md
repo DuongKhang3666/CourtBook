@@ -165,6 +165,7 @@ EXPIRED ─ tiền về muộn và giờ còn trống ─> CONFIRMED
 - Một đơn có thể có nhiều `payments` do khách thử lại. Mỗi lần thử dùng `txn_ref` mới.
 - Sân đã có đơn thì tắt bằng `is_active = false`, không xóa.
 - `deposit_amount` là số nguyên, từ 0 đến `total_amount`. Đơn `ONLINE` có cọc lớn hơn 0, các nguồn khác bằng 0. `payments.amount` của mỗi lần thử bằng `deposit_amount` của đơn.
+- Mỗi đơn có tối đa một payment `SUCCESS` (unique index một phần). Lần trả trùng thành `REFUND_PENDING`.
 
 ### SQL lõi: chống trùng lịch
 
@@ -268,6 +269,7 @@ VNPay gọi lại tối đa 10 lần, cách nhau 5 phút khi nhận `01`, `04`, 
 | POST | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Công khai |
 | GET | `/auth/me` | Đã đăng nhập |
 | GET | `/venues?q=&district=&sport=&date=&page=&limit=` | Công khai |
+| GET | `/venues/districts` (quận/huyện có cơ sở `ACTIVE`, cho bộ lọc) | Công khai |
 | GET | `/venues/:slug` | Công khai |
 | GET | `/venues/:id/availability?date=YYYY-MM-DD` | Công khai |
 | POST | `/bookings/quote` | Công khai |

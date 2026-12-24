@@ -201,7 +201,7 @@ CREATE TABLE bookings (
 
 > Đã chạy thử đoạn SQL này trên PostgreSQL 19: 100 request đồng thời vào các khung giờ chồng nhau, lặp 10 lần, lần nào cũng chỉ 1 thành công và 99 nhận lỗi `23P01`. Đây là thử ở mức database. Project vẫn phải có test riêng qua API.
 >
-> Đo lại trong project: luôn chỉ 1 đơn thành công, nhưng khi `INSERT` thẳng, có lượt các request deadlock lẫn nhau và mất hơn 90 giây. Constraint quyết định ai được sân. Khóa ở luồng 6.1 có việc khác: khóa `users` để đếm đúng giới hạn đơn chờ, khóa `courts` để giá và trạng thái sân không đổi giữa chừng. Đo ở đợt 4: bỏ khóa `courts` vẫn không trùng lịch và không chậm hơn, nên đừng giải thích là khóa cho nhanh.
+> Đo lại trong project: luôn chỉ 1 đơn thành công, nhưng khi `INSERT` thẳng, có lượt các request deadlock lẫn nhau và mất hơn 90 giây. Constraint quyết định ai được sân. Khóa ở luồng 6.1 có việc khác: khóa `users` để đếm đúng giới hạn đơn chờ, khóa `courts` để giá và trạng thái sân không đổi giữa chừng. Đo ở đợt 4: bỏ khóa `courts` vẫn không trùng lịch. Về tốc độ thì tùy tình huống: khi mọi khách giành đúng một giờ, bỏ khóa không chậm hơn; khi các khoảng giờ chồng một phần (mới đo một lần), bỏ khóa làm chậm hơn và 7/60 khách nhận 503. Lý do chính để khóa vẫn là giữ giá và trạng thái sân.
 
 **Vì sao không kiểm tra bằng `SELECT` rồi `INSERT`:** hai request có thể cùng thấy trống rồi cùng ghi. Constraint để database quyết định, nên vẫn đúng khi chạy nhiều server. `UNIQUE(court_id, start_at)` cũng không đủ, vì không bắt được 18:00–20:00 trùng 19:00–21:00.
 

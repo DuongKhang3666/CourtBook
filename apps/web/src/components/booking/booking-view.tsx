@@ -1,0 +1,177 @@
+'use client';
+
+// The two pages about one booking: right after holding it (checkout) and from "my bookings"
+import type { Booking, PaymentStatus } from '@courtbook/shared';
+import Link from 'next/link';
+import { useEffect } from 'react';
+import { RequireAuth } from '@/components/auth/require-auth';
+import { buttonVariants } from '@/components/ui/button';
+import { useBooking } from '@/lib/booking/api';
+import { serverNow } from '@/lib/booking/grid-slots';
+import { venueHref } from '@/lib/booking/params';
+import { displayStatus } from '@/lib/booking/status';
+import { formatDeadline, formatMoney, vietnamMoment } from '@/lib/format';
+import { useNow } from '@/lib/use-now';
+import { BookingFacts, CancellationPolicy } from './booking-facts';
+import { BookingError, BookingSkeleton } from './booking-states';
+import { HoldCountdown } from './hold-countdown';
+import { StatusBadge } from './status-badge';
+
+export function BookingView({ id, page }: { id: string; page: 'checkout' | 'detail' }) {
+  return (
+    <RequireAuth roles={['CUSTOMER']}>
+      <LoadedBooking id={id} page={page} />
+    </RequireAuth>
+  );
+}
+
+function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }) {
+  const query = useBooking(id);
+  const tick = useNow(1000);
+
+  const booking = query.data;
+  const now = booking ? serverNow(booking.serverTime, query.dataUpdatedAt, tick) : 0;
+  const status = booking && displayStatus(booking, now);
+  const holdEnded = booking?.status === 'PENDING_PAYMENT' && status === 'EXPIRED';
+
+  // The hold just ran out on screen: ask the server what the booking is now
+  const { refetch } = query;
+  useEffect(() => {
+    if (holdEnded) void refetch();
+  }, [holdEnded, refetch]);
+
+  if (!booking || !status) {
+    return query.error ? (
+      <BookingError
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        pending={query.isFetching}
+      />
+    ) : (
+      <BookingSkeleton />
+    );
+  }
+
+  const held = status === 'PENDING_PAYMENT' && booking.holdExpiresAt;
+  const remaining = held ? Date.parse(booking.holdExpiresAt!) - now : 0;
+
+  return (
+    <div className="flex max-w-xl flex-col gap-5">
+      {page === 'detail' && (
+        <Link
+          href="/me/bookings"
+          className={buttonVariants({ variant: 'link', className: 'self-start px-0' })}
+        >
+          Đơn của tôi
+        </Link>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="type-page-title wrap-anywhere">{titleOf(page, status, booking.code)}</h1>
+        <StatusBadge status={status} />
+      </div>
+
+      {held && <HoldCountdown remaining={remaining} until={booking.holdExpiresAt!} />}
+      {status === 'EXPIRED' && (
+        <div className="flex flex-col items-start gap-3">
+          <p>Chỗ không còn được giữ nữa. Giờ này có thể vẫn còn trống nếu bạn đặt lại.</p>
+          <Link
+            href={venueHref(booking.venue.slug, {
+              date: vietnamMoment(booking.startAt).date,
+              courtId: booking.court.id,
+            })}
+            className={buttonVariants()}
+          >
+            Chọn giờ khác
+          </Link>
+        </div>
+      )}
+      {status === 'CANCELLED' && booking.cancelledAt && (
+        <p>
+          Đã hủy lúc {formatDeadline(booking.cancelledAt)}
+          {booking.cancelReason && `. Lý do: ${booking.cancelReason}`}
+        </p>
+      )}
+
+      <BookingFacts booking={booking} />
+      {page === 'detail' && <Payments booking={booking} />}
+
+      {held && (
+        <div className="rounded-lg border border-dashed border-input p-4">
+          <p className="font-medium">Thanh toán online chưa mở.</p>
+          <p>
+            Bạn chưa phải trả gì. Chỗ được giữ đến hết giờ ở trên rồi tự bỏ. Đây là môi trường thử
+            nghiệm, không trừ tiền thật.
+          </p>
+        </div>
+      )}
+      {(status === 'PENDING_PAYMENT' || status === 'CONFIRMED') && (
+        <>
+          <CancellationPolicy startAt={booking.startAt} now={now} />
+          {booking.cancellation && (
+            <p>
+              Nếu hủy lúc này, bạn được hoàn{' '}
+              <strong className="font-semibold tabular-nums">
+                {formatMoney(booking.cancellation.refundAmount)}
+              </strong>{' '}
+              ({booking.cancellation.refundPercent}% tiền cọc đã trả). Hủy đơn trên web chưa mở.
+            </p>
+          )}
+        </>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {page === 'checkout' ? (
+          <Link href="/me/bookings" className={buttonVariants({ variant: 'outline' })}>
+            Đơn của tôi
+          </Link>
+        ) : (
+          held && (
+            <Link href={`/checkout/${booking.id}`} className={buttonVariants()}>
+              Xem trang giữ chỗ
+            </Link>
+          )
+        )}
+        <Link
+          href={`/venues/${booking.venue.slug}`}
+          className={buttonVariants({ variant: 'outline' })}
+        >
+          Về trang cơ sở
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function titleOf(page: 'checkout' | 'detail', status: Booking['status'], code: string) {
+  if (page === 'checkout' && status === 'PENDING_PAYMENT') return 'Đã giữ chỗ';
+  if (page === 'checkout' && status === 'EXPIRED') return 'Đã hết thời gian giữ chỗ';
+  return `Đơn ${code}`;
+}
+
+const PAYMENT_LABELS: Record<PaymentStatus, string> = {
+  PENDING: 'Đang chờ',
+  SUCCESS: 'Thành công',
+  FAILED: 'Không thành công',
+  REFUND_PENDING: 'Chờ hoàn tiền',
+  REFUNDED: 'Đã hoàn tiền',
+};
+
+function Payments({ booking }: { booking: Booking }) {
+  if (booking.payments.length === 0) return null;
+  return (
+    <section aria-labelledby="payments" className="flex flex-col gap-2">
+      <h2 id="payments" className="type-section-title">
+        Thanh toán
+      </h2>
+      <ul className="flex flex-col gap-2">
+        {booking.payments.map((payment) => (
+          <li key={payment.id} className="tabular-nums">
+            {formatDeadline(payment.createdAt)}: {formatMoney(payment.amount)},{' '}
+            {PAYMENT_LABELS[payment.status].toLowerCase()}
+            {payment.status === 'REFUNDED' && ` ${formatMoney(payment.refundAmount)}`}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

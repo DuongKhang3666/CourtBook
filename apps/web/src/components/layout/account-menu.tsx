@@ -20,7 +20,10 @@ export function AccountMenu({ user }: { user: User }) {
       >
         <UserRound aria-hidden="true" strokeWidth={1.75} />
         <span className="sr-only">Tài khoản: </span>
-        <span className="max-w-20 truncate min-[26rem]:max-w-36 sm:max-w-64">{user.fullName}</span>
+        {/* No room for a name on the narrowest phones; it stays the label of the button */}
+        <span className="max-w-24 truncate max-[26rem]:sr-only min-[26rem]:max-w-32 sm:max-w-64">
+          {user.fullName}
+        </span>
         <ChevronDown aria-hidden="true" strokeWidth={1.75} />
       </Popover.Trigger>
       <Popover.Portal>

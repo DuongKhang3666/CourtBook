@@ -1,5 +1,5 @@
 import type { UserRole } from '@courtbook/shared';
-import { Search, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, Search, type LucideIcon } from 'lucide-react';
 
 export type NavItem = {
   href: string;
@@ -10,9 +10,11 @@ export type NavItem = {
   roles?: readonly UserRole[];
 };
 
-// One entry per page that exists, so the header never has a dead link. For example:
-//   { href: '/me/bookings', label: 'Đơn của tôi', roles: ['CUSTOMER'] }
-const NAV_ITEMS: NavItem[] = [{ href: '/venues', label: 'Tìm sân', icon: Search }];
+// One entry per page that exists, so the header never has a dead link
+const NAV_ITEMS: NavItem[] = [
+  { href: '/venues', label: 'Tìm sân', icon: Search },
+  { href: '/me/bookings', label: 'Đơn của tôi', icon: CalendarCheck, roles: ['CUSTOMER'] },
+];
 
 export function navItemsFor(role: UserRole | null) {
   return NAV_ITEMS.filter((item) => !item.roles || (role !== null && item.roles.includes(role)));

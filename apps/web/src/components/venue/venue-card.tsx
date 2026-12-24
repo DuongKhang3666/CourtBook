@@ -43,8 +43,11 @@ export function VenueCard({
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1 sm:p-3">
           <h3 className="text-lg leading-6 font-semibold wrap-anywhere">
+            {/* No prefetch on a card: each link is another URL, so a list of 12 venues would ask
+                the server about 60 times before the visitor has chosen anything */}
             <Link
               href={venueHref(venue.slug, { date })}
+              prefetch={false}
               className="after:absolute after:inset-0 hover:underline"
             >
               {venue.name}
@@ -78,6 +81,7 @@ export function VenueCard({
                     courtId: slot.courtId,
                     startMinute: slot.startMinute,
                   })}
+                  prefetch={false}
                   aria-label={`${formatMinute(slot.startMinute)}, ${formatDate(date)}, ${venue.name}`}
                   // `relative` lifts it above the stretched link of the card
                   className={`type-numeric relative flex min-h-11 items-center justify-center hover:underline focus-visible:z-10 ${slotColor}`}

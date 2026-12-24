@@ -44,18 +44,25 @@ export function SearchForm({
   const [pending, startTransition] = useTransition();
   const form = useRef<HTMLFormElement>(null);
 
+  // Fields changed while a search was still loading. The answer of that search must not undo it.
+  const editedWhilePending = useRef(new Set<string>());
+
   // The inputs are uncontrolled, so after Back or "clear filters" they are set from the URL here.
   // Rebuilding the form instead would throw away the keyboard focus after every search.
   const { q = '', sport = '', district = '', date = '' } = filters;
   useEffect(() => {
     for (const [name, value] of Object.entries({ q, sport, district, date })) {
       const field = form.current?.elements.namedItem(name);
-      if (field) (field as HTMLInputElement | HTMLSelectElement).value = value;
+      if (field && !editedWhilePending.current.has(name)) {
+        (field as HTMLInputElement | HTMLSelectElement).value = value;
+      }
     }
+    editedWhilePending.current.clear();
   }, [q, sport, district, date]);
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    editedWhilePending.current.clear();
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
     const next = venuesHref(parseVenueFilters(values, today).filters);
     startTransition(() => router.push(next));
@@ -68,6 +75,9 @@ export function SearchForm({
       role="search"
       aria-label="Tìm cơ sở"
       onSubmit={onSubmit}
+      onInput={(event) => {
+        if (pending) editedWhilePending.current.add((event.target as HTMLInputElement).name);
+      }}
       className={`grid grid-cols-2 gap-3 rounded-lg border border-court-cover bg-card p-3 md:items-end md:p-4 ${
         withName
           ? 'md:grid-cols-4 lg:grid-cols-[1.4fr_1.3fr_1fr_1fr_auto]'

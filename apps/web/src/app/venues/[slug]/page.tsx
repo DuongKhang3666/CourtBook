@@ -12,7 +12,8 @@ import { SportTags } from '@/components/venue/sport-tags';
 import { VenueImage } from '@/components/venue/venue-image';
 import { VenueInfo } from '@/components/venue/venue-info';
 import { bookableDates } from '@/lib/booking/dates';
-import { onlyCourtsOf, parseBookingSelection, venueHref } from '@/lib/booking/params';
+import { URL_PROBLEMS } from '@/lib/booking/messages';
+import { parseBookingSelection, venueHref } from '@/lib/booking/params';
 import { formatMinute, todayInVietnam } from '@/lib/format';
 import type { SearchParams } from '@/lib/search-params';
 import { getVenue, load } from '@/lib/venues/server-api';
@@ -54,7 +55,7 @@ export default async function VenuePage({ params, searchParams }: Props) {
   if (!venue) notFound();
 
   const today = todayInVietnam();
-  const selection = onlyCourtsOf(parseBookingSelection(query, today), venue.courts);
+  const { selection, problem } = parseBookingSelection(query, today, venue);
   const [cover, ...photos] = venue.imageUrls;
   const sports = [...new Set(venue.courts.map((court) => court.sport))].sort();
 
@@ -110,6 +111,7 @@ export default async function VenuePage({ params, searchParams }: Props) {
           </EmptyState>
         ) : (
           <>
+            {problem && <p role="status">{URL_PROBLEMS[problem]}</p>}
             <DateStrip
               today={today}
               selected={selection.date}

@@ -96,3 +96,55 @@ for (const [status, slug, name] of [
     expect(await response!.text()).not.toContain(name);
   });
 }
+
+test('the list does not load venue pages before the visitor picks one', async ({ page }) => {
+  const prefetched: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/venues/')) prefetched.push(request.url());
+  });
+  await page.goto('/venues');
+  await page.getByLabel('Tên cơ sở').fill('may tre');
+  await pickTomorrow(page);
+  await search(page);
+  await expect(cards(page)).toHaveCount(1);
+  await cards(page).getByRole('link').first().hover();
+  // There is no event for "nothing more will be asked", so give a prefetch time to start
+  await page.waitForTimeout(1000);
+  expect(prefetched).toEqual([]);
+});
+
+test('typing while a search is still loading is not undone by its answer', async ({ page }) => {
+  await page.goto('/venues');
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route(
+    (url) => url.pathname === '/venues' && url.searchParams.get('q') === 'may',
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  const name = page.getByLabel('Tên cơ sở');
+  await name.fill('may');
+  await name.press('Enter');
+  await expect(page.getByRole('button', { name: 'Đang tìm…' })).toBeVisible();
+  await name.pressSequentially(' tre');
+  answer();
+
+  await page.waitForURL(/q=may/);
+  await expect(page.getByRole('button', { name: 'Tìm sân' })).toBeVisible();
+  await expect(name).toHaveValue('may tre');
+
+  // Going back still puts the field in step with the URL
+  await page.goBack();
+  await expect(name).toHaveValue('');
+});
+
+test('a link with an old date drops its time and says so', async ({ page }) => {
+  const venue = await (await page.request.get('/api/v1/venues/cau-long-may-tre')).json();
+  const court = venue.courts[0].id;
+  await page.goto(`/venues/cau-long-may-tre?date=2020-01-01&court=${court}&start=18:00&end=19:00`);
+
+  await expect(page.getByText('Ngày trong đường dẫn không còn đặt được')).toBeVisible();
+  await expect(page.getByRole('main')).not.toContainText('18:00–19:00');
+});

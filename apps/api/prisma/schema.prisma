@@ -1,4 +1,10 @@
-// Models and migrations are added in the next step of milestone 1.
+// Tables follow section 5 of PROJECT_SPEC.md.
+//
+// Prisma cannot describe CHECK and EXCLUDE constraints, so they live only in the SQL migrations.
+// Read every new migration before committing it and make sure it does not drop them.
+//
+// Conventions: snake_case in the database, camelCase in code, money is integer VND,
+// time is timestamptz, "minute" columns count minutes from 00:00 (17:00 is 1020).
 
 generator client {
   provider     = "prisma-client"
@@ -8,4 +14,268 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+// Keep the enums below in sync with packages/shared/src/enums.ts (a test compares them)
+
+enum UserRole {
+  CUSTOMER
+  OWNER
+  ADMIN
+
+  @@map("user_role")
+}
+
+enum Sport {
+  BADMINTON
+  PICKLEBALL
+
+  @@map("sport")
+}
+
+enum VenueStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  SUSPENDED
+
+  @@map("venue_status")
+}
+
+enum DayType {
+  WEEKDAY
+  WEEKEND
+
+  @@map("day_type")
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+  EXPIRED
+
+  @@map("booking_status")
+}
+
+enum BookingSource {
+  ONLINE
+  WALK_IN
+  BLOCK
+
+  @@map("booking_source")
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+
+  @@map("payment_status")
+}
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  // Always lowercase (CHECK), so "A@x.vn" and "a@x.vn" cannot become two accounts
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  fullName     String   @map("full_name")
+  phone        String
+  role         UserRole
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  refreshTokens   RefreshToken[]
+  venues          Venue[]
+  bookings        Booking[]      @relation("BookingCustomer")
+  createdBookings Booking[]      @relation("BookingCreator")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  // All tokens rotated from the same login share one family
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Revoke all sessions of one account
+  @@index([userId])
+  // Revoke the whole family when an old token is reused
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model Venue {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId         String      @map("owner_id") @db.Uuid
+  name            String
+  slug            String      @unique
+  description     String      @default("")
+  address         String
+  district        String
+  city            String
+  phone           String
+  openMinute      Int         @map("open_minute")
+  closeMinute     Int         @map("close_minute")
+  status          VenueStatus @default(PENDING_APPROVAL)
+  // Required when status is REJECTED (CHECK), so the owner knows what to fix
+  rejectionReason String?     @map("rejection_reason")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  owner  User         @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  images VenueImage[]
+  courts Court[]
+
+  // Venues of one owner, and every ownership check
+  @@index([ownerId])
+  // Public list: only ACTIVE venues, often filtered by district. Also the admin list by status.
+  @@index([status, district])
+  @@map("venues")
+}
+
+model VenueImage {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  venueId   String @map("venue_id") @db.Uuid
+  url       String
+  sortOrder Int    @map("sort_order")
+
+  venue Venue @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  // Images of one venue, already in display order
+  @@index([venueId, sortOrder])
+  @@map("venue_images")
+}
+
+model Court {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  venueId   String   @map("venue_id") @db.Uuid
+  name      String
+  sport     Sport
+  // A court that has bookings is switched off, never deleted
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  venue      Venue       @relation(fields: [venueId], references: [id], onDelete: Restrict)
+  priceRules PriceRule[]
+  bookings   Booking[]
+
+  // Courts of one venue
+  @@index([venueId])
+  @@map("courts")
+}
+
+// SQL only: price_rules_no_overlap (EXCLUDE). Its index starts with (court_id, day_type),
+// so looking up the rules of a court needs no extra index.
+model PriceRule {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courtId      String  @map("court_id") @db.Uuid
+  dayType      DayType @map("day_type")
+  startMinute  Int     @map("start_minute")
+  endMinute    Int     @map("end_minute")
+  pricePerHour Int     @map("price_per_hour")
+
+  court Court @relation(fields: [courtId], references: [id], onDelete: Cascade)
+
+  @@map("price_rules")
+}
+
+// SQL only: bookings_no_overlap (EXCLUDE), the rule that prevents double booking.
+// Before inserting, lock the court row with SELECT ... FOR NO KEY UPDATE in the same transaction.
+// Without the lock the data is still correct, but many simultaneous inserts for one slot can
+// deadlock each other, and PostgreSQL needs about 1 second to clear each deadlock.
+model Booking {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  // Short code people can read out loud, generated by the API
+  code          String        @unique
+  courtId       String        @map("court_id") @db.Uuid
+  // The customer account. Null for WALK_IN and BLOCK.
+  userId        String?       @map("user_id") @db.Uuid
+  source        BookingSource
+  status        BookingStatus
+  // Half-open range [startAt, endAt): 18:00-19:00 and 19:00-20:00 do not overlap
+  startAt       DateTime      @map("start_at") @db.Timestamptz
+  endAt         DateTime      @map("end_at") @db.Timestamptz
+  // Copied at booking time, so later price changes do not affect it
+  totalAmount   Int           @default(0) @map("total_amount")
+  holdExpiresAt DateTime?     @map("hold_expires_at") @db.Timestamptz
+  customerName  String?       @map("customer_name")
+  customerPhone String?       @map("customer_phone")
+  note          String?
+  cancelledAt   DateTime?     @map("cancelled_at") @db.Timestamptz
+  cancelReason  String?       @map("cancel_reason")
+  // The customer for ONLINE, the owner for WALK_IN and BLOCK
+  createdById   String        @map("created_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  court     Court     @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  user      User?     @relation("BookingCustomer", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy User      @relation("BookingCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  payments  Payment[]
+
+  // Availability, owner calendar and reports: bookings of some courts between two dates
+  @@index([courtId, startAt])
+  // "My bookings" sorted by play time, and the limit of pending bookings per customer
+  @@index([userId, startAt])
+  // Cleanup job: PENDING_PAYMENT rows whose hold has expired
+  @@index([status, holdExpiresAt])
+  @@map("bookings")
+}
+
+// One row per payment attempt
+model Payment {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId     String        @map("booking_id") @db.Uuid
+  txnRef        String        @unique @map("txn_ref")
+  amount        Int
+  status        PaymentStatus @default(PENDING)
+  // Transaction number and response code from VNPay
+  providerTxnNo String?       @map("provider_txn_no")
+  responseCode  String?       @map("response_code")
+  refundAmount  Int           @default(0) @map("refund_amount")
+  paidAt        DateTime?     @map("paid_at") @db.Timestamptz
+  refundedAt    DateTime?     @map("refunded_at") @db.Timestamptz
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  booking Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  events  PaymentEvent[]
+
+  // Payment attempts of one booking
+  @@index([bookingId])
+  // Admin refund list, oldest first
+  @@index([status, createdAt])
+  @@map("payments")
+}
+
+// Log of every IPN call, including invalid ones
+model PaymentEvent {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  // Null when the call does not match any payment
+  paymentId      String?  @map("payment_id") @db.Uuid
+  rawPayload     Json     @map("raw_payload")
+  signatureValid Boolean  @map("signature_valid")
+  // The RspCode we answered: 00, 01, 02, 04, 97 or 99
+  resultCode     String?  @map("result_code")
+  receivedAt     DateTime @default(now()) @map("received_at") @db.Timestamptz
+
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  // History of one payment
+  @@index([paymentId])
+  @@map("payment_events")
 }

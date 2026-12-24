@@ -1,6 +1,7 @@
 import {
   availabilityQuerySchema,
   availabilityResponseSchema,
+  cancelBookingRequestSchema,
   createBlockRequestSchema,
   createBookingRequestSchema,
   createWalkInRequestSchema,
@@ -34,6 +35,9 @@ describe('createBookingRequestSchema', () => {
     ['a range past midnight', { startMinute: 1410, endMinute: 1470 }],
     ['minutes sent as text', { startMinute: '1080' }],
     ['a date that does not exist', { date: '2026-02-30' }],
+    ['the year 0', { date: '0000-01-01' }],
+    ['the year 1', { date: '0001-01-01' }],
+    ['the year 9999', { date: '9999-12-31' }],
     ['a date in another format', { date: '24/12/2026' }],
     ['a date with a time', { date: '2026-12-24T18:00:00Z' }],
     ['a broken court id', { courtId: '1' }],
@@ -66,6 +70,11 @@ it('a quote must say how much is paid now and at the venue', () => {
 
   expect(quoteResponseSchema.parse(quote)).toEqual(quote);
   expect(quoteResponseSchema.safeParse({ ...quote, depositAmount: undefined }).success).toBe(false);
+});
+
+it('cancelling works without a request body', () => {
+  expect(cancelBookingRequestSchema.parse(undefined)).toEqual({});
+  expect(cancelBookingRequestSchema.parse({ reason: 'Bận' })).toEqual({ reason: 'Bận' });
 });
 
 it('a walk-in follows the 1-4 hour limit, a block does not', () => {

@@ -4,6 +4,7 @@ import { slotStatusSchema, sportSchema } from './enums';
 import {
   dateSchema,
   idSchema,
+  inputStringSchema,
   instantSchema,
   minuteSchema,
   moneySchema,
@@ -16,8 +17,8 @@ import {
 
 /** GET /venues */
 export const venueListQuerySchema = pageQuerySchema.extend({
-  q: optionalQuery(z.string().trim().max(100)),
-  district: optionalQuery(z.string().trim().max(100)),
+  q: optionalQuery(inputStringSchema().trim().max(100)),
+  district: optionalQuery(inputStringSchema().trim().max(100)),
   sport: optionalQuery(sportSchema),
   date: optionalQuery(dateSchema),
 });
@@ -49,6 +50,22 @@ export const courtSchema = z.object({
   sport: sportSchema,
 });
 export type Court = z.infer<typeof courtSchema>;
+
+/**
+ * GET /venues/districts, for the district filter: distinct names in alphabetical order, only from
+ * ACTIVE venues. The API must declare this route before /venues/:slug.
+ */
+export const districtListResponseSchema = z.object({ items: z.array(z.string()) });
+export type DistrictListResponse = z.infer<typeof districtListResponseSchema>;
+
+/**
+ * Slugs that would hide another route, such as /venues/districts. A venue must never get one:
+ * when its name produces a reserved slug, add a suffix as for a duplicate name.
+ */
+export const RESERVED_VENUE_SLUGS: readonly string[] = ['districts'];
+
+/** For GET /venues/:slug. An unknown slug is not a validation error but a 404. */
+export const venueSlugParamSchema = z.object({ slug: inputStringSchema().max(200) });
 
 /** GET /venues/:slug. Only active courts are listed. */
 export const venueDetailSchema = z.object({

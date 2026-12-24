@@ -1,11 +1,6 @@
 import { z } from 'zod';
 import { MAX_BOOKING_MINUTES, MIN_BOOKING_MINUTES } from './constants';
-import {
-  BookingStatus,
-  bookingSourceSchema,
-  bookingStatusSchema,
-  paymentStatusSchema,
-} from './enums';
+import { bookingSourceSchema, bookingStatusSchema, paymentStatusSchema } from './enums';
 import {
   dateSchema,
   idSchema,
@@ -124,14 +119,16 @@ export const bookingSchema = bookingAmountsSchema.extend({
 });
 export type Booking = z.infer<typeof bookingSchema>;
 
-/** Tabs of the "my bookings" page and the statuses each one shows. */
+/**
+ * Tabs of the "my bookings" page. The status alone is not enough: the job that updates it can run
+ * late, so the API must also compare the times with now.
+ * - UPCOMING: PENDING_PAYMENT with holdExpiresAt > now, CONFIRMED with endAt > now
+ * - PLAYED: COMPLETED, NO_SHOW, CONFIRMED with endAt <= now
+ * - CANCELLED: CANCELLED, EXPIRED, PENDING_PAYMENT with holdExpiresAt <= now
+ */
 export const bookingTabSchema = z.enum(['UPCOMING', 'PLAYED', 'CANCELLED']);
+export const BookingTab = bookingTabSchema.enum;
 export type BookingTab = z.infer<typeof bookingTabSchema>;
-export const BOOKING_TAB_STATUSES = {
-  UPCOMING: [BookingStatus.PENDING_PAYMENT, BookingStatus.CONFIRMED],
-  PLAYED: [BookingStatus.COMPLETED, BookingStatus.NO_SHOW],
-  CANCELLED: [BookingStatus.CANCELLED, BookingStatus.EXPIRED],
-} as const satisfies Record<BookingTab, readonly BookingStatus[]>;
 
 /** GET /me/bookings. Without `tab` it returns every booking. */
 export const myBookingsQuerySchema = pageQuerySchema.extend({
@@ -142,6 +139,9 @@ export type MyBookingsQuery = z.infer<typeof myBookingsQuerySchema>;
 export const myBookingsResponseSchema = pageSchema(bookingSchema);
 export type MyBookingsResponse = z.infer<typeof myBookingsResponseSchema>;
 
-/** POST /bookings/:id/cancel, for the customer and the venue owner. */
-export const cancelBookingRequestSchema = z.object({ reason: noteSchema.optional() });
+/**
+ * POST /bookings/:id/cancel, for the customer and the venue owner, before the start time.
+ * The reason is optional, so the request may also have no body at all.
+ */
+export const cancelBookingRequestSchema = z.object({ reason: noteSchema.optional() }).default({});
 export type CancelBookingRequest = z.infer<typeof cancelBookingRequestSchema>;

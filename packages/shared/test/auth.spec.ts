@@ -46,6 +46,21 @@ it('login does not apply the password rules of sign-up', () => {
   );
 });
 
+it('messages written in a schema win over the default ones', () => {
+  const messageOf = (result: ReturnType<typeof registerRequestSchema.safeParse>) =>
+    result.error?.issues[0]?.message;
+
+  expect(messageOf(registerRequestSchema.safeParse({ ...valid, password: undefined }))).toBe(
+    'Vui lòng nhập mật khẩu.',
+  );
+  expect(messageOf(registerRequestSchema.safeParse({ ...valid, role: 'ADMIN' }))).toBe(
+    'Vui lòng chọn tài khoản khách hoặc chủ sân.',
+  );
+  expect(messageOf(registerRequestSchema.safeParse(undefined))).toBe(
+    'Dữ liệu gửi lên không đúng định dạng.',
+  );
+});
+
 it('userSchema removes the password hash', () => {
   const row = {
     id: '3f0c8a52-6d0b-4c38-9a77-0d6f3d1f2b11',

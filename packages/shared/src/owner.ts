@@ -5,6 +5,7 @@ import {
   dayRangeSchema,
   isBookingLengthValid,
 } from './bookings';
+import { MAX_CALENDAR_DAYS } from './constants';
 import {
   bookingSourceSchema,
   bookingStatusSchema,
@@ -15,9 +16,12 @@ import {
 import {
   dateRangeError,
   dateSchema,
+  dateRangeTooLongError,
   idSchema,
+  inputStringSchema,
   instantSchema,
   isDateRangeValid,
+  isDateRangeWithin,
   isMinuteRangeValid,
   minuteRangeError,
   minuteSchema,
@@ -33,7 +37,7 @@ import { courtSchema, venueDetailSchema } from './venues';
 // No `.default()` here: the PATCH schema below would apply it too and overwrite saved data
 const venueFields = z.object({
   name: textSchema(100),
-  description: z.string().trim().max(2000, 'Tối đa 2000 ký tự.').optional(),
+  description: inputStringSchema().trim().max(2000, 'Tối đa 2000 ký tự.').optional(),
   address: textSchema(200),
   district: textSchema(100),
   city: textSchema(100),
@@ -42,7 +46,11 @@ const venueFields = z.object({
   closeMinute: minuteSchema,
   /** In display order. Only http(s), so a link can never run a script. */
   imageUrls: z
-    .array(z.url({ protocol: /^https?$/, error: 'Đường dẫn ảnh không hợp lệ.' }).max(2000))
+    .array(
+      inputStringSchema().pipe(
+        z.url({ protocol: /^https?$/, error: 'Đường dẫn ảnh không hợp lệ.' }).max(2000),
+      ),
+    )
     .max(10, 'Tối đa 10 ảnh.')
     .optional(),
 });
@@ -173,7 +181,8 @@ export type OwnerBooking = z.infer<typeof ownerBookingSchema>;
 /** GET /owner/venues/:id/calendar. Both dates are included. */
 export const calendarQuerySchema = z
   .object({ from: dateSchema, to: dateSchema })
-  .refine(isDateRangeValid, dateRangeError);
+  .refine(isDateRangeValid, dateRangeError)
+  .refine(isDateRangeWithin(MAX_CALENDAR_DAYS), dateRangeTooLongError(MAX_CALENDAR_DAYS));
 export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
 
 export const calendarResponseSchema = z.object({

@@ -8,8 +8,13 @@ export const idSchema = z.uuid('Mã không hợp lệ.');
 /** For routes with an id in the path, such as `/bookings/:id`. */
 export const idParamSchema = z.object({ id: idSchema });
 
-/** A calendar date in Vietnam, `YYYY-MM-DD`. Rejects dates that do not exist, like 2026-02-30. */
-export const dateSchema = z.iso.date('Ngày không hợp lệ.');
+/**
+ * A calendar date in Vietnam in a request, `YYYY-MM-DD`. Rejects dates that do not exist, like
+ * 2026-02-30, and years far away, because PostgreSQL fails on years like 0000.
+ */
+export const dateSchema = z.iso
+  .date('Ngày không hợp lệ.')
+  .refine((date) => date >= '2000-01-01' && date <= '2100-12-31', 'Ngày không hợp lệ.');
 
 /** A moment in time in a response, as produced by `date.toISOString()`. */
 export const instantSchema = z.iso.datetime();
@@ -31,6 +36,15 @@ export const pricePerHourSchema = z
   .max(MAX_PRICE_PER_HOUR, 'Giá quá lớn.')
   .multipleOf(2, 'Giá mỗi giờ phải là số chẵn.');
 
+/**
+ * Text typed by a user. Use it instead of `z.string()` in every request: PostgreSQL cannot store
+ * the NUL character and would answer with an error 500.
+ */
+export const inputStringSchema = (missingMessage = 'Vui lòng nhập nội dung.') =>
+  z
+    .string(missingMessage)
+    .refine((value) => !value.includes('\0'), 'Nội dung có ký tự không hợp lệ.');
+
 /** Lowercase, because the database only accepts lowercase emails. */
 export const emailSchema = z
   .string('Vui lòng nhập email.')
@@ -46,13 +60,12 @@ export const phoneSchema = z
 
 /** Required text. Spaces alone do not count. */
 export const textSchema = (maxLength: number) =>
-  z
-    .string('Vui lòng nhập nội dung.')
+  inputStringSchema()
     .trim()
     .min(1, 'Vui lòng nhập nội dung.')
     .max(maxLength, `Tối đa ${maxLength} ký tự.`);
 
-export const noteSchema = z.string().trim().max(500, 'Tối đa 500 ký tự.');
+export const noteSchema = inputStringSchema().trim().max(500, 'Tối đa 500 ký tự.');
 
 /** Treats an empty query parameter (`?district=`) as missing. */
 export const optionalQuery = <T extends z.ZodType>(schema: T) =>
@@ -85,6 +98,18 @@ export const dateRangeError = {
   path: ['to'],
   error: 'Ngày kết thúc không được trước ngày bắt đầu.',
 };
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Both dates count: from 1 to 31 December is 31 days. */
+export const isDateRangeWithin =
+  (maxDays: number) =>
+  ({ from, to }: { from: string; to: string }) =>
+    (Date.parse(to) - Date.parse(from)) / MS_PER_DAY + 1 <= maxDays;
+export const dateRangeTooLongError = (maxDays: number) => ({
+  path: ['to'],
+  error: `Chỉ xem được tối đa ${maxDays} ngày mỗi lần.`,
+});
 
 export const isMinuteRangeValid = (range: { startMinute: number; endMinute: number }) =>
   range.startMinute < range.endMinute;

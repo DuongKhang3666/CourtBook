@@ -12,9 +12,12 @@ export const createPaymentResponseSchema = z.object({
 export type CreatePaymentResponse = z.infer<typeof createPaymentResponseSchema>;
 
 /**
- * Parameters VNPay sends to both the IPN and the return URL.
- * - Do not use the normal validation pipe on the IPN: VNPay needs a RspCode, not a 400.
- * - The signature covers every `vnp_` parameter, so unknown ones are kept (looseObject).
+ * Parameters VNPay sends to both the IPN and the return URL. Order of the checks in the IPN:
+ * 1. Verify the signature on the original query, before using this schema. It covers every `vnp_`
+ *    parameter except `vnp_SecureHash` and `vnp_SecureHashType`. Wrong or missing: answer 97.
+ * 2. Parse with this schema. A signed payload that does not fit it: answer 99.
+ * Do not use the normal validation pipe: VNPay needs a RspCode, not a 400.
+ * Unknown parameters are kept (looseObject), so the payload can be saved as it arrived.
  */
 export const vnpayCallbackSchema = z.looseObject({
   vnp_TxnRef: z.string(),

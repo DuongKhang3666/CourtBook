@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Archivo } from 'next/font/google';
-import Link from 'next/link';
+import { SiteHeader } from '@/components/layout/site-header';
+import { Providers } from '@/components/providers';
 import './globals.css';
 
 // Variable font: all weights plus the width axis, with Vietnamese glyphs
@@ -11,7 +12,7 @@ const archivo = Archivo({
 });
 
 export const metadata: Metadata = {
-  title: 'CourtBook',
+  title: { default: 'CourtBook', template: '%s · CourtBook' },
   description: 'Đặt sân cầu lông và pickleball',
 };
 
@@ -19,14 +20,12 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="vi" className={archivo.variable}>
       <body className="min-h-dvh">
-        <header className="border-b border-court-cover bg-line">
-          <div className="mx-auto max-w-content px-4">
-            <Link href="/" className="type-section-title inline-flex min-h-14 items-center">
-              CourtBook
-            </Link>
-          </div>
-        </header>
-        <main className="mx-auto max-w-content px-4 py-8">{children}</main>
+        <Providers>
+          <SiteHeader />
+          <main id="main" tabIndex={-1} className="mx-auto max-w-content px-4 py-8">
+            {children}
+          </main>
+        </Providers>
       </body>
     </html>
   );

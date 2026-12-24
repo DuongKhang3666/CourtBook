@@ -1,4 +1,5 @@
 import { APP_TIME_ZONE } from '@courtbook/shared';
+import { Check } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 
 // Temporary page to check fonts, Vietnamese diacritics and design tokens. Replaced in milestone 3.
@@ -15,14 +16,17 @@ export default function HomePage() {
         <li className="type-numeric bg-court-badminton px-4 py-3">Cầu lông · 18:00 · 60.000đ</li>
         <li className="type-numeric bg-court-pickleball px-4 py-3">Pickleball · 19:30 · 75.000đ</li>
         <li className="type-numeric bg-court-cover px-4 py-3 text-ink">Đã đặt</li>
-        <li className="type-numeric border-2 border-ink bg-ball px-4 py-3 text-ink">Đang chọn ✓</li>
+        <li className="type-numeric flex items-center gap-1 border-2 border-ink bg-ball px-4 py-3 text-ink">
+          Đang chọn
+          <Check aria-hidden="true" className="size-4" strokeWidth={1.75} />
+        </li>
       </ul>
 
       <p className="type-caption text-muted-foreground">
         Giờ được hiển thị theo múi giờ {APP_TIME_ZONE}. Kiểm tra dấu: ắ ằ ẳ ẵ ặ ứ ừ ử ữ ự ỹ đ ₫
       </p>
 
-      <a href="/api/v1/docs" className={buttonVariants({ className: 'min-h-11 px-4' })}>
+      <a href="/api/v1/docs" className={buttonVariants()}>
         Xem tài liệu API
       </a>
     </div>

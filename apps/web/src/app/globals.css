@@ -3,10 +3,20 @@
 @import 'shadcn/tailwind.css';
 
 /*
+ * The app is light only (spec 12.2). Without this line Tailwind's `dark:` utilities, which
+ * shadcn/ui components use, follow the operating system setting. Now they need a `.dark` class,
+ * and nothing adds one.
+ */
+@custom-variant dark (&:is(.dark *));
+
+/*
  * Design tokens (PROJECT_SPEC.md section 12.2). This is the only place with color codes:
  * components use the utilities generated below (bg-court-badminton, text-ink, ...).
  */
 :root {
+  /* Keeps native controls (radio, scrollbar, autofill) light on a dark-mode system */
+  color-scheme: light;
+
   --cb-court-badminton: #1b7355;
   --cb-court-pickleball: #2c5fa3;
   --cb-line: #ffffff;
@@ -33,9 +43,14 @@
   /* In shadcn "muted" is a background; the spec's muted text color is "muted-foreground" */
   --muted: var(--cb-ground);
   --muted-foreground: var(--cb-muted);
-  --accent: var(--cb-ground);
+  /* Hover background. Darker than the page, so it also shows on the "ground" color */
+  --accent: color-mix(in srgb, var(--cb-ground), var(--cb-ink) 10%);
   --accent-foreground: var(--cb-ink);
   --destructive: var(--cb-danger);
+  --destructive-foreground: var(--cb-line);
+  /* Hover on filled buttons mixes in ink: darker, so white text gains contrast (above 7:1) */
+  --primary-hover: color-mix(in srgb, var(--primary), var(--cb-ink) 20%);
+  --destructive-hover: color-mix(in srgb, var(--destructive), var(--cb-ink) 20%);
   --border: var(--cb-border);
   --input: var(--cb-border);
   --ring: var(--cb-ink);
@@ -71,6 +86,9 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-primary-hover: var(--primary-hover);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

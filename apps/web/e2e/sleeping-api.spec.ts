@@ -9,7 +9,8 @@ const notice = (page: Page) => page.getByText('Máy chủ miễn phí đang kh�
 
 for (const [path, arrived] of [
   ['/', /Còn giờ trống (hôm nay|ngày mai)/],
-  ['/venues', /^4 cơ sở/],
+  // Other tests add venues of their own, so the number of them is not fixed
+  ['/venues', /^\d+ cơ sở/],
   ['/venues/cau-long-may-tre', /Cầu lông Mây Tre/],
 ] as const) {
   test(`${path} shows its frame at once and says why the API is slow`, async ({ page }) => {

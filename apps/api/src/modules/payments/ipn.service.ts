@@ -83,7 +83,8 @@ export class IpnService {
 
     return bookingTransaction(this.prisma, async (tx) => {
       // The same order as in the other flows. Locking the court makes this wait for customers who
-      // are booking it right now, and for a cancellation of this booking.
+      // are booking it right now, for a cancellation and for other calls about this booking. The
+      // other two locks are for code that changes a payment or a booking without the court.
       await lockCourt(tx, payment.booking.courtId);
       await lockPayment(tx, payment.id);
       await lockBooking(tx, payment.bookingId);
@@ -136,7 +137,7 @@ export class IpnService {
     booking: Booking & { payments: Payment[] },
     now: Date,
   ): Promise<boolean> {
-    // Paid twice, for example in two browser tabs
+    // Paid twice, for example in two browser tabs. The database allows one SUCCESS per booking.
     if (booking.payments.some(({ status }) => status === PaymentStatus.SUCCESS)) return false;
 
     // By the clock, not by the stored status: the job that writes EXPIRED may be late

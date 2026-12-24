@@ -297,6 +297,17 @@ describe('money for a booking that needs none', () => {
   });
 });
 
+// Our own code always writes both together. Rows changed by hand must not make VNPay see 99 for
+// ever, which is what the unique index payments_one_success_per_booking would lead to.
+it('refunds a second payment also when the booking still waits for the first one', async () => {
+  const first = await unpaid();
+  await prisma.payment.update({ where: { id: first.payment.id }, data: { status: 'SUCCESS' } });
+  const second = await addPayment(app, first.booking);
+  expect(await answer(success(second.txnRef))).toBe('00');
+  const row = await prisma.payment.findUniqueOrThrow({ where: { id: second.id } });
+  expect(row).toMatchObject({ status: 'REFUND_PENDING', refundAmount: 48_000 });
+});
+
 describe('when saving fails', () => {
   afterEach(() => prisma.$executeRaw`DROP TRIGGER IF EXISTS broken ON payments`);
 

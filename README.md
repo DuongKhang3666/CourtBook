@@ -1,5 +1,7 @@
 # CourtBook
 
+[![CI](https://github.com/DuongKhang3666/CourtBook/actions/workflows/ci.yml/badge.svg)](https://github.com/DuongKhang3666/CourtBook/actions/workflows/ci.yml)
+
 Web đặt sân cầu lông và pickleball. Yêu cầu chi tiết nằm ở [PROJECT_SPEC.md](PROJECT_SPEC.md).
 
 **Hiện trạng:** đã có khung chạy được, schema database và phần nền của API. API mới có health check và Swagger, web có trang tạm, chưa có tính năng đặt sân.
@@ -108,6 +110,7 @@ docker-compose.yml     PostgreSQL cho máy cá nhân
 ## Quy ước của API
 
 - Mọi đường dẫn bắt đầu bằng `/api/v1`.
+- Ghi log lỗi bằng cách đưa nguyên đối tượng lỗi vào `Logger` (`this.logger.error(error)`), không đưa `error.message` hay `error.stack`: lỗi database chứa dữ liệu, kể cả `passwordHash`. Không bật biến `DEBUG=prisma*` trên máy chủ.
 - Lỗi luôn có dạng `{ "code", "message", "details", "requestId" }`. `requestId` cũng nằm ở header `X-Request-Id` và trong log server.
 - Trong code nghiệp vụ, ném `AppException` để tự đặt `code` và thông báo. Exception khác chỉ trả thông báo chung, tránh lộ chi tiết nội bộ.
 - Kiểm tra đầu vào bằng Zod: `@Body(new ZodValidationPipe(schema))`.
@@ -121,6 +124,16 @@ docker-compose.yml     PostgreSQL cho máy cá nhân
 
 - Swagger: nút "Try it out" cho request thay đổi dữ liệu chỉ chạy khi mở qua cổng web, <http://localhost:3000/api/v1/docs>. Mở ở cổng 4000 thì `Origin` là của API nên bị 403.
 - curl hoặc Postman: thêm header `Origin: http://localhost:3000`.
+
+## Khi deploy: tạo JWT secret mới
+
+Hai secret trong `.env.example` là công khai, ai biết cũng tự ký được token `ADMIN`. Tạo hai giá trị khác nhau, mỗi lần chạy lệnh này cho một biến:
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+API chỉ nhận giá trị mẫu khi `DATABASE_URL`, `WEB_ORIGIN` và `API_URL` đều trỏ về localhost và `NODE_ENV` khác `production`. Ngoài trường hợp đó nó dừng ngay khi khởi động. Nhờ vậy quên đặt `NODE_ENV` trên máy chủ vẫn an toàn. **Trước khi mở tunnel** để VNPay gọi vào máy của bạn, cũng phải đổi secret: lúc đó API ra Internet nhưng cấu hình vẫn trông như máy local.
 
 ## Khi deploy: đặt `TRUST_PROXY_HOPS`
 

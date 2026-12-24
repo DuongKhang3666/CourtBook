@@ -69,6 +69,17 @@ describe('AllExceptionsFilter', () => {
     expect(logged).toHaveBeenCalled();
   });
 
+  it.each([{ status: 404 }, { statusCode: 403, expose: true }])(
+    'treats an internal error carrying %o as a logged 500',
+    (extra) => {
+      const result = run(Object.assign(new Error('upstream call failed'), extra));
+
+      expect(result.status).toBe(500);
+      expect(result.body).toMatchObject({ code: 'INTERNAL_ERROR' });
+      expect(logged).toHaveBeenCalled();
+    },
+  );
+
   it('does not log the query data that Prisma repeats in a validation error', () => {
     const error = new Error('Invalid `prisma.user.create()` invocation: passwordHash: "s3cret"');
     error.name = 'PrismaClientValidationError';

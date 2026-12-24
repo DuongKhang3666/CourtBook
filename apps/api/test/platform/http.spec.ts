@@ -21,6 +21,11 @@ const UNUSED_DATABASE = 'postgresql://user:pass@localhost:1/unused';
 
 @Controller('probe')
 class ProbeController {
+  @Get(':id')
+  one() {
+    return {};
+  }
+
   @Get()
   read(@Req() request: Request, @Ip() ip: string) {
     return { cookies: request.cookies as Record<string, string>, ip };
@@ -104,6 +109,41 @@ describe('Origin check', () => {
       .get('/api/v1/probe')
       .set('Origin', 'http://evil.example')
       .expect(200);
+  });
+});
+
+describe('request errors found before the handler runs', () => {
+  beforeEach(() => start());
+
+  it.each([
+    ['a body over the size limit', 413, 'application/json', `{"a":"${'x'.repeat(200_000)}"}`],
+    ['an unknown charset', 415, 'application/json; charset=nope', '{}'],
+  ])('keeps the 4xx status for %s', async (_name, status, type, body) => {
+    await testClient(app).post('/api/v1/probe').set('Content-Type', type).send(body).expect(status);
+  });
+
+  it('answers a badly encoded path with 400', async () => {
+    await request(app.getHttpServer()).get('/api/v1/probe/%FF').expect(400);
+  });
+});
+
+describe('response headers', () => {
+  beforeEach(() => start());
+
+  it.each(['/api/v1/probe', '/api/v1/docs'])('are hardened on %s', async (path) => {
+    const { headers } = await request(app.getHttpServer()).get(path).expect(200);
+
+    expect(headers).not.toHaveProperty('x-powered-by');
+    expect(headers['x-content-type-options']).toBe('nosniff');
+    expect(headers['x-frame-options']).toBe('DENY');
+    expect(headers['referrer-policy']).toBe('no-referrer');
+  });
+
+  it('still serve the Swagger assets', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/docs/swagger-ui-bundle.js')
+      .expect(200)
+      .expect('Content-Type', /javascript/);
   });
 });
 

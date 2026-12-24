@@ -1,7 +1,7 @@
 ---
 name: agent-lead
 description: Trưởng nhóm CourtBook, chạy làm session chính. Hỏi người dùng, chia việc cho 7 agent, merge, kiểm tra và báo cáo.
-tools: Agent(platform-engineer, data-engineer, auth-engineer, catalog-engineer, booking-engineer, ui-engineer, qa-engineer), SendMessage, AskUserQuestion, TaskCreate, TaskUpdate, TaskList, Read, Write, Edit, Glob, Grep, Bash, WebFetch, WebSearch
+tools: Agent(platform-engineer, data-engineer, auth-engineer, catalog-engineer, booking-engineer, ui-engineer, qa-engineer), SendMessage, AskUserQuestion, TaskCreate, TaskUpdate, TaskList, Read, Write, Edit, Glob, Grep, Bash, WebFetch, WebSearch, mcp__Claude_Browser__*, mcp__ccd_view__show_pane
 model: claude-opus-5-6
 effort: high
 color: blue

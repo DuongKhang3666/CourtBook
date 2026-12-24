@@ -5,7 +5,7 @@ import { book, cookieFor, createCustomers, type Customer, freezeTime } from '../
 import { allWeek, api, createVenue, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
-import { brokenRules, fakeVnpay, reportOf, sendIpn } from './payment-helpers';
+import { brokenRules, fakeVnpay, type Outcome, reportOf, sendIpn } from './payment-helpers';
 
 // A second, much simpler version of the rules: plain objects in memory, no database, no locks, and
 // nothing imported from the app. Random events happen to both. After every single event the
@@ -176,7 +176,7 @@ async function play(seed: number) {
   /** Everything VNPay has said so far, exactly as it was sent. */
   const sent: string[] = [];
   /** VNPay does not change its mind about a payment. */
-  const outcomes = new Map<string, { code: string; status: string }>();
+  const outcomes = new Map<string, Outcome>();
   const payments = () => model.bookings.flatMap((booking) => booking.payments);
   const signedIn = (customer: number) => cookieFor(app, customers[customer]!.id);
 
@@ -251,16 +251,19 @@ async function play(seed: number) {
       const waiting = payments().filter(({ status }) => status === 'PENDING');
       const payment = pick(random(4) > 0 ? waiting : payments());
       if (!payment) return;
-      const outcome = outcomes.get(payment.txnRef) ?? {
-        code: '00',
-        status: '00',
-        ...(random(4) === 0 &&
-          pick([{ code: '24' }, { status: '02' }, { code: '51', status: '02' }])),
-      };
+      const outcome =
+        outcomes.get(payment.txnRef) ??
+        (random(4) > 0
+          ? { vnpCode: '00', vnpStatus: '00' }
+          : pick([
+              { vnpCode: '24', vnpStatus: '00' },
+              { vnpCode: '00', vnpStatus: '02' },
+              { vnpCode: '51', vnpStatus: '02' },
+            ])!);
       outcomes.set(payment.txnRef, outcome);
       const query = reportOf({ ...payment, ...outcome });
       sent.push(query);
-      const isPaid = outcome.code === '00' && outcome.status === '00';
+      const isPaid = outcome.vnpCode === '00' && outcome.vnpStatus === '00';
       const before = payment.status;
       const expected = model.report(payment.txnRef, payment.amount, isPaid);
       expect((await sendIpn(app, query)).body.RspCode).toBe(expected);
@@ -279,7 +282,7 @@ async function play(seed: number) {
     async 'fail after success'() {
       const payment = pick(payments().filter(({ status }) => status === 'SUCCESS'));
       if (!payment) return;
-      const query = reportOf({ ...payment, code: '24', status: '02' });
+      const query = reportOf({ ...payment, vnpCode: '24', vnpStatus: '02' });
       expect((await sendIpn(app, query)).body.RspCode).toBe('02');
       return 'fail after success';
     },

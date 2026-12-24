@@ -24,11 +24,13 @@ const encode = (text: string) =>
 export const sign = (data: string, secret = fakeVnpay.VNP_HASH_SECRET) =>
   createHmac('sha512', secret).update(data, 'utf8').digest('hex');
 
-export type Report = { txnRef: string; amount: number; code?: string; status?: string };
+/** The names differ from those of a payment row on purpose, so that a row can be passed as it is. */
+export type Outcome = { vnpCode: string; vnpStatus: string };
+type Report = { txnRef: string; amount: number } & Partial<Outcome>;
 
 /** What VNPay says about a payment. The IPN and the return address get the same text. */
 export function reportOf(
-  { txnRef, amount, code = '00', status = code }: Report,
+  { txnRef, amount, vnpCode = '00', vnpStatus = '00' }: Report,
   secret?: string,
 ): string {
   const data = [
@@ -37,10 +39,10 @@ export function reportOf(
     ['vnp_CardType', 'ATM'],
     ['vnp_OrderInfo', `Tien coc don ${txnRef} (thu)`],
     ['vnp_PayDate', '20261225093000'],
-    ['vnp_ResponseCode', code],
+    ['vnp_ResponseCode', vnpCode],
     ['vnp_TmnCode', fakeVnpay.VNP_TMN_CODE],
     ['vnp_TransactionNo', '15000001'],
-    ['vnp_TransactionStatus', status],
+    ['vnp_TransactionStatus', vnpStatus],
     ['vnp_TxnRef', txnRef],
   ]
     .map(([name, value]) => `${name}=${encode(value!)}`)

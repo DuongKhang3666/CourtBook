@@ -12,7 +12,7 @@ import {
   type BookingTab,
   type CreateBookingRequest,
 } from '@courtbook/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
 
 // Often enough to see a slot go, rare enough for a free server. TanStack Query pauses the timer
@@ -130,21 +130,25 @@ export function useBooking(
 }
 
 /**
- * Asks the API what the query VNPay added to the address says. The query goes on unchanged: the
- * signature covers it. The answer is for display only, it does not say that anybody paid.
+ * Asks the API what the query VNPay added to the address says. The answer is for display only, it
+ * does not say that anybody paid. `key` only tells one address from another.
  */
-export function useVnpayReturn(query: string) {
-  return useQuery({
-    queryKey: ['vnpay-return', query],
-    queryFn: ({ signal }) =>
-      api.request(`/payments/vnpay/return?${query}`, {
+export const vnpayReturnQuery = (key: string) =>
+  queryOptions({
+    queryKey: ['vnpay-return', key],
+    // The query goes on as VNPay wrote it, because the signature covers that text. It is read here,
+    // in the request itself: this only runs in the browser, rendering also happens on the server.
+    // No `signal`: with it, the double mount of development would cancel the request and send it
+    // once more. Without it the second mount waits for the request that is on its way.
+    queryFn: () =>
+      api.request(`/payments/vnpay/return${window.location.search}`, {
         schema: vnpayReturnResponseSchema,
-        signal,
       }),
     staleTime: Infinity,
     gcTime: 0,
   });
-}
+
+export const useVnpayReturn = (key: string) => useQuery(vnpayReturnQuery(key));
 
 export function useMyBookings(tab: BookingTab, page: number) {
   return useQuery({

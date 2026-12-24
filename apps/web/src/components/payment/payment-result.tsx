@@ -38,7 +38,7 @@ export function PaymentResultView() {
   const address = readResultAddress(params);
 
   if (address.step === 'read') {
-    return <ReadingReturn cancelledAtVnpay={address.cancelledAtVnpay} />;
+    return <ReadingReturn query={params.toString()} cancelledAtVnpay={address.cancelledAtVnpay} />;
   }
   if (address.step === 'none') {
     return (
@@ -56,10 +56,8 @@ export function PaymentResultView() {
 }
 
 /** Turns the address VNPay made into our own, short one. Works without being signed in. */
-function ReadingReturn({ cancelledAtVnpay }: { cancelledAtVnpay: boolean }) {
-  // Not the parsed parameters: the signature covers the text as VNPay wrote it
-  const [rawQuery] = useState(() => window.location.search.slice(1));
-  const answer = useVnpayReturn(rawQuery);
+function ReadingReturn({ query, cancelledAtVnpay }: { query: string; cancelledAtVnpay: boolean }) {
+  const answer = useVnpayReturn(query);
   const { data } = answer;
 
   useEffect(() => {

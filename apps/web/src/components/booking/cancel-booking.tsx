@@ -31,6 +31,8 @@ export function CancelBooking({
   const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The booking as the API has it after cancelling. Its amounts are the ones told */
+  const [cancelled, setCancelled] = useState<Booking | null>(null);
   const pressed = useRef(false);
   const keep = useRef<HTMLButtonElement>(null);
   const done = useRef<HTMLParagraphElement>(null);
@@ -39,7 +41,6 @@ export function CancelBooking({
   const wording = cancellation && cancelWording(booking, cancellation);
 
   // The button that opened the dialog is gone after cancelling: focus goes to the result
-  const cancelled = cancel.data;
   useEffect(() => {
     if (cancelled) done.current?.focus();
   }, [cancelled]);
@@ -49,7 +50,6 @@ export function CancelBooking({
     setOpen(next);
     if (!next) return;
     setNotice(null);
-    cancel.reset();
     // The refund tier may have changed since the page was loaded
     void refresh().catch(() => {});
   }
@@ -59,24 +59,34 @@ export function CancelBooking({
     pressed.current = true;
     setWorking(true);
     setNotice(null);
+    const outcome = await attempt(wording!.confirm);
+    pressed.current = false;
+    setWorking(false);
+    if (typeof outcome === 'string') return setNotice(outcome);
+    setCancelled(outcome);
+    setOpen(false);
+  }
+
+  /** The cancelled booking, or what to tell instead. */
+  async function attempt(agreedTo: string): Promise<Booking | string> {
+    let fresh: Booking;
     try {
-      const fresh = await refresh();
-      if (!fresh.cancellation) {
-        setNotice('Đơn này không còn hủy được. Trạng thái đã thay đổi.');
-      } else if (cancelWording(fresh, fresh.cancellation).confirm !== wording!.confirm) {
-        // Never cancel for a sum other than the one on the button
-        setNotice('Mức hoàn vừa thay đổi. Xem số tiền mới rồi xác nhận lại.');
-      } else {
-        await cancel.mutateAsync();
-        pressed.current = false;
-        setOpen(false);
-      }
+      fresh = await refresh();
     } catch (error) {
-      setNotice(cancelErrorMessage(error as Error & { code?: string }));
-      void refresh().catch(() => {});
-    } finally {
-      pressed.current = false;
-      setWorking(false);
+      return `Chưa lấy được số tiền mới nhất nên chưa hủy gì cả. ${(error as Error).message}`;
+    }
+    if (!fresh.cancellation) return 'Đơn này không còn hủy được. Trạng thái đã thay đổi.';
+    // Never cancel for a sum other than the one on the button
+    if (cancelWording(fresh, fresh.cancellation).confirm !== agreedTo) {
+      return 'Mức hoàn vừa thay đổi. Xem số tiền mới rồi xác nhận lại.';
+    }
+    try {
+      return await cancel.mutateAsync();
+    } catch (error) {
+      // The answer may be all that got lost: ask what became of the booking
+      const after = await refresh().catch(() => null);
+      if (after?.status === 'CANCELLED') return after;
+      return cancelErrorMessage(error as Error & { code?: string });
     }
   }
 

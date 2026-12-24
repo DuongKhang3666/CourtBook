@@ -141,3 +141,34 @@ test('a booking that has started cannot be cancelled', async ({ page }) => {
   await expect(main(page)).toContainText(server.booking.code);
   await expect(trigger(page)).toBeHidden();
 });
+
+test('nothing is said to be cancelled or unknown when nothing was sent', async ({ page }) => {
+  const server = await open(page, paid(50, 27_000));
+  await trigger(page).click();
+  const confirm = dialog(page).getByRole('button', { name: 'Hủy đơn, nhận lại 27.000đ' });
+  await expect(confirm).toBeVisible();
+  await page.route(`**/api/v1/bookings/${server.booking.id}`, (route) =>
+    route.abort('connectionreset'),
+  );
+  await confirm.click();
+  await expect(dialog(page).getByRole('alert')).toContainText('nên chưa hủy gì cả');
+  expect(server.cancels).toBe(0);
+});
+
+test('a cancellation whose answer got lost is shown as done', async ({ page }) => {
+  const server = await open(page, paid(50, 27_000));
+  await page.route(`**/api/v1/bookings/${server.booking.id}/cancel`, (route) => {
+    server.booking = {
+      ...server.booking,
+      status: 'CANCELLED',
+      cancelledAt: new Date().toISOString(),
+      cancellation: null,
+      payments: [fakePayment('REFUND_PENDING', { refundAmount: 27_000 })],
+    };
+    return route.abort('connectionreset');
+  });
+  await trigger(page).click();
+  await dialog(page).getByRole('button', { name: 'Hủy đơn, nhận lại 27.000đ' }).click();
+  await expect(main(page)).toContainText('Đã hủy đơn. Bạn được hoàn 27.000đ.');
+  await expect(dialog(page)).toBeHidden();
+});

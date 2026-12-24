@@ -1,25 +1,28 @@
 import { z } from 'zod';
 import { UserRole, userRoleSchema } from './enums';
-import { emailSchema, idSchema, phoneSchema, textSchema } from './fields';
+import { emailSchema, idSchema, inputStringSchema, phoneSchema, textSchema } from './fields';
 
 /** Public sign-up. ADMIN is not accepted here: admins are only created by the seed. */
 export const registerRequestSchema = z.object({
   email: emailSchema,
-  password: z
-    .string('Vui lòng nhập mật khẩu.')
+  password: inputStringSchema('Vui lòng nhập mật khẩu.')
     .min(8, 'Mật khẩu cần ít nhất 8 ký tự.')
     // Hashing a huge password is slow, so an unlimited length would let anyone overload the API
     .max(128, 'Mật khẩu tối đa 128 ký tự.'),
   fullName: textSchema(100),
   phone: phoneSchema,
-  role: userRoleSchema.extract([UserRole.CUSTOMER, UserRole.OWNER]),
+  role: userRoleSchema.extract([UserRole.CUSTOMER, UserRole.OWNER], {
+    error: 'Vui lòng chọn tài khoản khách hoặc chủ sân.',
+  }),
 });
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 
 /** Only checks that a password was typed. Whether it is right is answered by INVALID_CREDENTIALS. */
 export const loginRequestSchema = z.object({
   email: emailSchema,
-  password: z.string().min(1, 'Vui lòng nhập mật khẩu.').max(128, 'Mật khẩu tối đa 128 ký tự.'),
+  password: inputStringSchema('Vui lòng nhập mật khẩu.')
+    .min(1, 'Vui lòng nhập mật khẩu.')
+    .max(128, 'Mật khẩu tối đa 128 ký tự.'),
 });
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 

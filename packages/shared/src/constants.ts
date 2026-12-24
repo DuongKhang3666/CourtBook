@@ -36,9 +36,10 @@ export const DEPOSIT_PERCENT_FROM_THRESHOLD = 50;
 export const DEPOSIT_ROUNDING = 1_000;
 
 /**
+ * Nobody can cancel once the start time has come, neither the customer nor the venue owner.
+ *
  * Refund when a customer cancels, as a percentage of the deposit they paid, not of the total.
  * Best tier first: the first tier whose `minHoursBefore` is not greater than the hours left applies.
- * Customers cannot cancel once the start time has come.
  */
 export const REFUND_TIERS = [
   { minHoursBefore: 24, percent: 100 },
@@ -46,11 +47,18 @@ export const REFUND_TIERS = [
   { minHoursBefore: 0, percent: 0 },
 ] as const;
 
-/** When the venue owner cancels, the customer gets the whole deposit back. */
+/** When the venue owner cancels before the start time, the customer gets the whole deposit back. */
 export const OWNER_CANCEL_REFUND_PERCENT = 100;
 
 /** Start times suggested on a venue card. */
 export const MAX_NEXT_SLOTS = 3;
+
+/**
+ * Technical limits, not business rules: one request must not read the whole bookings table.
+ * 366 days is one leap year.
+ */
+export const MAX_CALENDAR_DAYS = 31;
+export const MAX_REPORT_DAYS = 366;
 
 /**
  * Technical limit, not a business rule: the price of 4 hours must fit in a PostgreSQL integer

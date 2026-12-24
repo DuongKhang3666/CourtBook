@@ -84,6 +84,16 @@ it.each([
   expect(schema.safeParse({ from: '2026-12-25', to: '2026-12-24' }).success).toBe(false);
 });
 
+it.each([
+  ['calendar', calendarQuerySchema, '2026-12-31', '2027-01-01'], // 31 and 32 days
+  ['report', reportSummaryQuerySchema, '2027-12-01', '2027-12-02'], // 366 and 367 days
+])('%s limits the number of days', (_name, schema, longest, tooLong) => {
+  const from = '2026-12-01';
+
+  expect(schema.safeParse({ from, to: longest }).success).toBe(true);
+  expect(schema.safeParse({ from, to: tooLong }).success).toBe(false);
+});
+
 it('rejecting a venue requires a reason', () => {
   expect(rejectVenueRequestSchema.safeParse({ reason: '  ' }).success).toBe(false);
 });

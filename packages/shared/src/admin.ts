@@ -8,12 +8,14 @@ import {
 import {
   idSchema,
   instantSchema,
+  minuteSchema,
   moneySchema,
   optionalQuery,
   pageQuerySchema,
   pageSchema,
   textSchema,
 } from './fields';
+import { courtSchema } from './venues';
 
 /** Contact details for the admin tables. */
 const contactSchema = z.object({
@@ -42,6 +44,11 @@ export const adminVenueSchema = z.object({
   rejectionReason: z.string().nullable(),
   createdAt: instantSchema,
   owner: contactSchema,
+  // What the admin checks before approving
+  openMinute: minuteSchema,
+  closeMinute: minuteSchema,
+  imageUrls: z.array(z.string()),
+  courts: z.array(courtSchema),
 });
 export type AdminVenue = z.infer<typeof adminVenueSchema>;
 

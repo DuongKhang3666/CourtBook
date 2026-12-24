@@ -1,0 +1,502 @@
+'use client';
+
+// Date, grid and booking bar of one venue. The chosen date, court and time live in the URL
+// (spec 12.4), so they survive a reload and the trip through the login page.
+import type { CreateBookingRequest, VenueDetail } from '@courtbook/shared';
+import { Tabs } from '@base-ui/react/tabs';
+import { Check, Phone } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { EmptyState } from '@/components/empty-state';
+import { ErrorState } from '@/components/error-state';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { DateStrip } from '@/components/venue/date-strip';
+import { useAvailability, useCreateBooking, useQuote } from '@/lib/booking/api';
+import { bookableDates } from '@/lib/booking/dates';
+import { cheapestPrice, serverNow, toCourtCells, type CourtCells } from '@/lib/booking/grid-slots';
+import { holdProblem, type HoldProblem } from '@/lib/booking/hold-problem';
+import { noticeText, URL_PROBLEMS } from '@/lib/booking/messages';
+import {
+  parseBookingSelection,
+  venueHref,
+  type BookingSelection,
+  type UrlProblem,
+} from '@/lib/booking/params';
+import {
+  extendSelection,
+  nextSelection,
+  selectionFromLink,
+  selectionPrice,
+  shrinkSelection,
+  type Selection,
+} from '@/lib/booking/selection';
+import { ApiError } from '@/lib/api';
+import { authHref } from '@/lib/auth/return-path';
+import { useCurrentUser } from '@/lib/auth/session';
+import {
+  formatDate,
+  formatDateFromToday,
+  formatDuration,
+  formatMinute,
+  formatMoney,
+  formatTimeRangeOfDay,
+  telHref,
+} from '@/lib/format';
+import { useMediaQuery } from '@/lib/use-media-query';
+import { useNow } from '@/lib/use-now';
+import { SPORT_BACKGROUNDS } from '@/lib/venues/sports';
+import { BookingBar } from './booking-bar';
+import { CourtRowsGrid, HourRowsGrid } from './booking-grid';
+import { GridLegend } from './legend';
+
+const hasFreeCell = (court: CourtCells) => court.cells.some((cell) => cell.state === 'AVAILABLE');
+
+export function BookingPanel({
+  venue,
+  today,
+  urlProblem: initialUrlProblem,
+}: {
+  venue: VenueDetail;
+  today: string;
+  urlProblem?: UrlProblem;
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const link = parseBookingSelection(Object.fromEntries(searchParams), today, venue).selection;
+  const { date } = link;
+
+  const availability = useAvailability(venue.id, date);
+  const now = useNow(30_000);
+  const courts = availability.data
+    ? toCourtCells(
+        availability.data.courts,
+        availability.data.date,
+        serverNow(availability.data.serverTime, availability.dataUpdatedAt, now),
+      )
+    : null;
+
+  // The selection is what the URL asks for, as far as the grid still allows it
+  const linkCourt = courts?.find((court) => court.id === link.courtId);
+  const selection = linkCourt ? selectionFromLink(link, linkCourt.cells) : null;
+
+  const { data: user, isError: userFailed, refetch: refetchUser } = useCurrentUser();
+  const hold = useCreateBooking();
+  const holding = hold.isPending || hold.isSuccess;
+  const [problem, setProblem] = useState<HoldProblem | null>(null);
+  const [notice, setNotice] = useState<React.ReactNode>(null);
+  const [lost, setLost] = useState<{ href: string; text: string } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  // The page says why something from the link is gone, until the visitor does something
+  const [urlProblem, setUrlProblem] = useState(initialUrlProblem);
+  const [tab, setTab] = useState(link.courtId);
+  const [showPast, setShowPast] = useState(false);
+  const wide = useMediaQuery('(min-width: 48rem)');
+
+  const replaceUrl = (next: Partial<BookingSelection>) =>
+    window.history.replaceState(null, '', venueHref(venue.slug, next));
+
+  // A time from the URL that is over or taken (also while it was selected) is dropped and the
+  // visitor is told. Old data may still say what was true before, so only fresh data decides, and
+  // our own hold must not count as "taken".
+  const settled = courts !== null && !availability.isFetching && !holding;
+  const hasTime = link.startMinute !== undefined;
+  const dropped = settled && hasTime && !selection ? venueHref(venue.slug, link) : null;
+  if (dropped && dropped !== lost?.href) {
+    const time = link.endMinute
+      ? formatTimeRangeOfDay(link.startMinute!, link.endMinute)
+      : `từ ${formatMinute(link.startMinute!)}`;
+    const isPast = linkCourt?.cells.some(
+      (cell) => cell.startMinute === link.startMinute && cell.state === 'PAST',
+    );
+    const text = isPast
+      ? `Giờ ${time} đã qua nên đã bỏ chọn.`
+      : `Giờ ${time}${linkCourt ? ` ở ${linkCourt.name}` : ''} không còn trống nên đã bỏ chọn.`;
+    setLost({ href: dropped, text });
+  }
+
+  // Keeps the URL honest: without a time that was dropped, and with the end of one that has only
+  // a start (the link of a venue card)
+  const correctedUrl = dropped
+    ? venueHref(venue.slug, { date, courtId: link.courtId })
+    : settled && selection && link.endMinute === undefined
+      ? venueHref(venue.slug, { date, ...selection })
+      : null;
+  useEffect(() => {
+    if (correctedUrl) window.history.replaceState(null, '', correctedUrl);
+  }, [correctedUrl]);
+
+  // Arriving with a time (from a venue card or after logging in): brings it into view once
+  const arriving = useRef(link.startMinute !== undefined);
+  useEffect(() => {
+    if (!arriving.current || !selection) return;
+    const cell = document.querySelector(
+      `[data-key="${selection.courtId}:${selection.startMinute}"]`,
+    );
+    if (!cell) return;
+    arriving.current = false;
+    cell.scrollIntoView({ block: 'center', inline: 'nearest' });
+  });
+
+  /** Everything the visitor does starts from a clean bar. */
+  function forgetMessages() {
+    setProblem(null);
+    setNotice(null);
+    setLost(null);
+    setUrlProblem(undefined);
+    arriving.current = false;
+  }
+
+  function select(next: Selection, court: CourtCells, extra = '') {
+    replaceUrl({ date, ...next });
+    setTab(next.courtId);
+    const total = formatMoney(selectionPrice(next, court.cells)).replace('đ', ' đồng');
+    setAnnouncement(
+      `${extra} Đã chọn ${court.name}, ${formatMinute(next.startMinute)} đến ${formatMinute(
+        next.endMinute,
+      )}, ${formatDuration(next.endMinute - next.startMinute)}, tạm tính ${total}.`.trim(),
+    );
+  }
+
+  function pick(court: CourtCells, minute: number) {
+    if (holding) return;
+    const result = nextSelection(
+      selection,
+      { courtId: court.id, startMinute: minute },
+      court.cells,
+    );
+    const text = result.notice ? noticeText(result.notice, result.selection) : '';
+    const changed = result.selection !== selection;
+    if (changed) forgetMessages();
+    setNotice(text || null);
+    if (changed && result.selection) select(result.selection, court, text);
+    else setAnnouncement(text);
+  }
+
+  function clear() {
+    if (holding) return;
+    forgetMessages();
+    setAnnouncement('Đã bỏ chọn.');
+    replaceUrl({ date, courtId: link.courtId });
+    // The bar with the focused button goes away: back to the grid
+    document.querySelector<HTMLElement>('[data-slot-cell][tabindex="0"]')?.focus();
+  }
+
+  function pickDate(next: string) {
+    forgetMessages();
+    // Another day keeps the court. Its times may be taken there, so they are dropped
+    replaceUrl({ date: next, courtId: tab });
+  }
+
+  const loginHref = authHref('/login', venueHref(venue.slug, { date, ...selection }));
+  const request: CreateBookingRequest | null = selection ? { ...selection, date } : null;
+  const quote = useQuote(request);
+
+  function holdSelection() {
+    if (!request || holding) return;
+    if (!user) return router.push(loginHref);
+    setProblem(null);
+    hold.mutate(request, {
+      onSuccess: (booking) => router.push(`/checkout/${booking.id}`),
+      onError(error) {
+        const next = holdProblem(error as ApiError);
+        setProblem(next);
+        if (next.dropSelection) replaceUrl({ date, courtId: request.courtId });
+        void availability.refetch();
+        if (next.reloadVenue) router.refresh();
+      },
+    });
+  }
+
+  const selectionCourt = courts?.find((court) => court.id === selection?.courtId);
+  const activeCourt =
+    courts?.find((court) => court.id === tab) ?? courts?.find(hasFreeCell) ?? courts?.[0];
+  const dates = bookableDates(today);
+  const nextDate = dates[dates.indexOf(date) + 1];
+
+  const gridProps = {
+    openMinute: availability.data?.openMinute ?? venue.openMinute,
+    closeMinute: availability.data?.closeMinute ?? venue.closeMinute,
+    selection,
+    onPick: pick,
+    onClear: clear,
+  };
+
+  // What the bar says about the chosen time, also while the grid is still on its way
+  const barCourt = selectionCourt ?? venue.courts.find((court) => court.id === link.courtId);
+  const barTime = selection
+    ? formatTimeRangeOfDay(selection.startMinute, selection.endMinute)
+    : !courts && link.startMinute !== undefined
+      ? link.endMinute
+        ? formatTimeRangeOfDay(link.startMinute, link.endMinute)
+        : `từ ${formatMinute(link.startMinute)}`
+      : undefined;
+  const shownNotice =
+    notice ??
+    (lost && (
+      <>
+        <p>{lost.text}</p>
+        {/* Often the customer's own hold, for example after going back from the checkout page */}
+        {user?.role === 'CUSTOMER' && (
+          <Link
+            href="/me/bookings"
+            className={buttonVariants({ variant: 'link', className: 'px-0' })}
+          >
+            Nếu chính bạn đang giữ giờ này, xem Đơn của tôi
+          </Link>
+        )}
+      </>
+    ));
+  const showBar = Boolean(barTime || problem || shownNotice);
+
+  return (
+    <div className="flex flex-col gap-4">
+      {urlProblem && <p role="status">{URL_PROBLEMS[urlProblem]}</p>}
+      <DateStrip
+        today={today}
+        selected={date}
+        onPick={pickDate}
+        days={dates.map((day) => ({
+          date: day,
+          href: venueHref(venue.slug, { date: day, courtId: tab }),
+        }))}
+      />
+      <p className="sr-only" aria-live="polite">
+        {lost?.text ?? announcement}
+      </p>
+
+      {!courts ? (
+        availability.isError ? (
+          <div className="flex flex-col items-start gap-3">
+            <ErrorState
+              message={`Chưa tải được giờ trống ${formatDate(date)}. ${availability.error.message}`}
+              onRetry={() => void availability.refetch()}
+              pending={availability.isFetching}
+            />
+            <p>
+              Bạn cũng có thể gọi{' '}
+              <a
+                href={telHref(venue.phone)}
+                className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline underline-offset-4"
+              >
+                <Phone aria-hidden="true" className="size-4" strokeWidth={1.75} />
+                {venue.phone}
+              </a>{' '}
+              để hỏi giờ.
+            </p>
+          </div>
+        ) : (
+          <GridSkeleton venue={venue} />
+        )
+      ) : (
+        <>
+          {availability.isError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2">
+              <p>Chưa cập nhật được giờ trống. Lưới dưới đây có thể đã cũ.</p>
+              <Button variant="outline" onClick={() => void availability.refetch()}>
+                Cập nhật
+              </Button>
+            </div>
+          )}
+          {!courts.some(hasFreeCell) && (
+            <EmptyState
+              action={
+                nextDate && (
+                  <Button onClick={() => pickDate(nextDate)}>
+                    Xem {formatDateFromToday(nextDate, today)}
+                  </Button>
+                )
+              }
+            >
+              Ngày này không còn giờ nào đặt được: sân đã kín, đã qua giờ hoặc chưa mở.
+            </EmptyState>
+          )}
+          <GridLegend
+            sports={[...new Set(courts.map((court) => court.sport))]}
+            states={new Set(courts.flatMap((court) => court.cells.map((cell) => cell.state)))}
+            hasPeak={courts.some((court) => {
+              const cheapest = cheapestPrice(court.cells);
+              return court.cells.some((cell) => cell.price !== null && cell.price > cheapest!);
+            })}
+          />
+          {!selection && courts.some(hasFreeCell) && (
+            <p>Chạm vào một ô trống để chọn giờ. Mỗi lần đặt từ 1 đến 4 giờ.</p>
+          )}
+          {wide ? (
+            <CourtRowsGrid key={date} date={date} courts={courts} {...gridProps} />
+          ) : (
+            activeCourt && (
+              <CourtTabs
+                courts={courts}
+                active={activeCourt}
+                selection={selection}
+                onChange={(courtId) => {
+                  setTab(courtId);
+                  setNotice(null);
+                  // A selection on another court stays in the URL until a new one replaces it
+                  if (!selection) replaceUrl({ date, courtId });
+                }}
+              >
+                <HourRows
+                  key={date}
+                  court={activeCourt}
+                  others={courts.filter((court) => court !== activeCourt && hasFreeCell(court))}
+                  showPast={showPast}
+                  onTogglePast={() => setShowPast((value) => !value)}
+                  {...gridProps}
+                />
+              </CourtTabs>
+            )
+          )}
+        </>
+      )}
+
+      {showBar && (
+        <BookingBar
+          // Without a grid there is nothing to stick to: it would only cover the loading or error
+          pinned={courts !== null}
+          problem={problem}
+          notice={shownNotice}
+          loginHref={loginHref}
+          selection={
+            barTime && barCourt
+              ? { courtName: barCourt.name, day: formatDate(date), time: barTime }
+              : undefined
+          }
+          order={
+            selection && selectionCourt
+              ? {
+                  minutes: selection.endMinute - selection.startMinute,
+                  estimate: selectionPrice(selection, selectionCourt.cells),
+                  quote: quote.data,
+                  quoteError: quote.error?.message,
+                  onRetryQuote: () => void quote.refetch(),
+                  onShorter: stepTo(shrinkSelection(selection), selectionCourt),
+                  onLonger: stepTo(
+                    extendSelection(selection, selectionCourt.cells),
+                    selectionCourt,
+                  ),
+                  onClear: clear,
+                }
+              : undefined
+          }
+          action={{
+            user,
+            userFailed,
+            onRetryUser: () => void refetchUser(),
+            holding,
+            onHold: holdSelection,
+          }}
+        />
+      )}
+    </div>
+  );
+
+  function stepTo(next: Selection | null, court: CourtCells) {
+    if (!next || holding) return undefined;
+    return () => {
+      forgetMessages();
+      select(next, court);
+    };
+  }
+}
+
+/** On a phone one court is shown at a time (spec 12.3). */
+function CourtTabs({
+  courts,
+  active,
+  selection,
+  onChange,
+  children,
+}: {
+  courts: CourtCells[];
+  active: CourtCells;
+  selection: Selection | null;
+  onChange: (courtId: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tabs.Root value={active.id} onValueChange={onChange} className="flex flex-col gap-3">
+      <Tabs.List aria-label="Chọn sân" className="flex flex-wrap gap-1">
+        {courts.map((court) => (
+          <Tabs.Tab
+            key={court.id}
+            value={court.id}
+            className="flex min-h-11 max-w-full min-w-20 items-center justify-center gap-1.5 rounded-lg border-2 border-court-cover bg-card px-3 py-1 font-medium wrap-anywhere data-active:border-ink data-active:bg-ball"
+          >
+            <span
+              aria-hidden="true"
+              className={`size-3 shrink-0 ${SPORT_BACKGROUNDS[court.sport]}`}
+            />
+            {court.name}
+            {selection?.courtId === court.id && (
+              <>
+                <Check aria-hidden="true" className="size-4 shrink-0" strokeWidth={2} />
+                <span className="sr-only">(đang chọn giờ)</span>
+              </>
+            )}
+            {!hasFreeCell(court) && <span className="type-caption font-normal">(kín)</span>}
+          </Tabs.Tab>
+        ))}
+      </Tabs.List>
+      {/* Not a Tab stop of its own: the grid inside is, and Tab should go straight to it */}
+      <Tabs.Panel value={active.id} tabIndex={-1} className="flex flex-col gap-2">
+        {children}
+      </Tabs.Panel>
+    </Tabs.Root>
+  );
+}
+
+function HourRows({
+  court,
+  others,
+  showPast,
+  onTogglePast,
+  ...gridProps
+}: Omit<React.ComponentProps<typeof HourRowsGrid>, 'fromHour'> & {
+  /** Other courts that still have something free */
+  others: CourtCells[];
+  showPast: boolean;
+  onTogglePast: () => void;
+}) {
+  const firstHour = Math.floor(gridProps.openMinute / 60);
+  // Late in the day most rows are over. Starting at the first one that is not saves scrolling
+  const current = court.cells.find((cell) => cell.state !== 'PAST');
+  const currentHour = current ? Math.floor(current.startMinute / 60) : firstHour;
+  const hidden = currentHour - firstHour;
+
+  return (
+    <>
+      {!hasFreeCell(court) && others.length > 0 && (
+        <p>
+          {court.name} không còn giờ trống. Còn trống ở: {others.map((o) => o.name).join(', ')}.
+        </p>
+      )}
+      {hidden > 0 && (
+        <Button variant="outline" className="self-start" onClick={onTogglePast}>
+          {showPast
+            ? 'Ẩn giờ đã qua'
+            : `Hiện giờ đã qua (từ ${formatMinute(gridProps.openMinute)})`}
+        </Button>
+      )}
+      <HourRowsGrid court={court} fromHour={showPast ? firstHour : currentHour} {...gridProps} />
+    </>
+  );
+}
+
+/** About the size of the grid, so that the page does not jump when it arrives. */
+function GridSkeleton({ venue }: { venue: VenueDetail }) {
+  const hours = Math.ceil((venue.closeMinute - venue.openMinute) / 60);
+  return (
+    <div role="status" className="flex flex-col gap-3">
+      <span className="sr-only">Đang tải giờ trống</span>
+      <Skeleton className="h-16" />
+      <Skeleton className="md:hidden" style={{ height: `${Math.min(hours, 12) * 3 + 2}rem` }} />
+      <Skeleton
+        className="hidden md:block"
+        style={{ height: `${venue.courts.length * 3.5 + 2}rem` }}
+      />
+    </div>
+  );
+}

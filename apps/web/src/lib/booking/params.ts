@@ -3,7 +3,6 @@
 //
 //   /venues/<slug>?date=2026-12-24&court=<court id>&start=18:00&end=19:30
 import {
-  idSchema,
   MAX_BOOKING_MINUTES,
   MIN_BOOKING_MINUTES,
   MINUTES_PER_DAY,
@@ -29,30 +28,47 @@ function parseTime(value: string | undefined) {
   return minute <= MINUTES_PER_DAY ? minute : undefined;
 }
 
-/** Keeps the parts of the URL that make sense and drops the rest. Never fails. */
-export function parseBookingSelection(params: SearchParams, today: string): BookingSelection {
-  const date = firstValue(params.date);
-  const dates = bookableDates(today);
-  const selection: BookingSelection = { date: date && dates.includes(date) ? date : today };
+/** Why times that were in the link are gone. The page must say so, or people book the wrong one. */
+export type UrlProblem =
+  /** The date is over, too far ahead or not a date: it became today */
+  | 'DATE'
+  /** The times are outside the opening hours of the venue */
+  | 'HOURS';
 
-  const court = idSchema.safeParse(firstValue(params.court));
-  if (!court.success) return selection;
-  selection.courtId = court.data;
+type Venue = { courts: Court[]; openMinute: number; closeMinute: number };
+
+/**
+ * Keeps the parts of the URL that make sense for this venue and drops the rest. Never fails.
+ * Times are only kept together with the day they were picked for.
+ */
+export function parseBookingSelection(
+  params: SearchParams,
+  today: string,
+  venue: Venue,
+): { selection: BookingSelection; problem?: UrlProblem } {
+  const asked = firstValue(params.date);
+  const dateReplaced = Boolean(asked) && !bookableDates(today).includes(asked!);
+  const selection: BookingSelection = { date: asked && !dateReplaced ? asked : today };
+  const result = { selection, problem: dateReplaced ? ('DATE' as const) : undefined };
+
+  // A court of another venue, or one that is closed now, takes its times with it
+  const courtId = firstValue(params.court);
+  if (!venue.courts.some((court) => court.id === courtId)) return result;
+  selection.courtId = courtId;
+  if (dateReplaced) return result;
 
   const start = parseTime(firstValue(params.start));
-  if (start === undefined || start >= MINUTES_PER_DAY) return selection;
-  selection.startMinute = start;
-
+  if (start === undefined) return result;
   const end = parseTime(firstValue(params.end));
   const length = (end ?? 0) - start;
-  if (length >= MIN_BOOKING_MINUTES && length <= MAX_BOOKING_MINUTES) selection.endMinute = end;
-  return selection;
-}
+  const hasEnd = length >= MIN_BOOKING_MINUTES && length <= MAX_BOOKING_MINUTES;
 
-/** A court of another venue, or one that is closed now, takes its times with it. */
-export function onlyCourtsOf(selection: BookingSelection, courts: Court[]): BookingSelection {
-  const known = courts.some((court) => court.id === selection.courtId);
-  return known ? selection : { date: selection.date };
+  if (start < venue.openMinute || (hasEnd ? end! : start) >= venue.closeMinute + Number(hasEnd)) {
+    return { selection, problem: 'HOURS' };
+  }
+  selection.startMinute = start;
+  if (hasEnd) selection.endMinute = end;
+  return result;
 }
 
 /** The way to write the URL that `parseBookingSelection` reads. */

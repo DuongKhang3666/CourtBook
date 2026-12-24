@@ -2,17 +2,14 @@ import { ChevronLeft } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { BookingPanel } from '@/components/booking/booking-panel';
 import { EmptyState } from '@/components/empty-state';
 import { ServerErrorState } from '@/components/server-error-state';
 import { buttonVariants } from '@/components/ui/button';
-import { CourtPicker } from '@/components/venue/court-picker';
-import { DateStrip } from '@/components/venue/date-strip';
-import { SelectionPanel } from '@/components/venue/selection-panel';
 import { SportTags } from '@/components/venue/sport-tags';
 import { VenueImage } from '@/components/venue/venue-image';
 import { VenueInfo } from '@/components/venue/venue-info';
-import { bookableDates } from '@/lib/booking/dates';
-import { onlyCourtsOf, parseBookingSelection, venueHref } from '@/lib/booking/params';
+import { parseBookingSelection } from '@/lib/booking/params';
 import { formatMinute, todayInVietnam } from '@/lib/format';
 import type { SearchParams } from '@/lib/search-params';
 import { getVenue, load } from '@/lib/venues/server-api';
@@ -54,7 +51,9 @@ export default async function VenuePage({ params, searchParams }: Props) {
   if (!venue) notFound();
 
   const today = todayInVietnam();
-  const selection = onlyCourtsOf(parseBookingSelection(query, today), venue.courts);
+  // The browser reads the chosen time from the URL itself. Only the server's first look can tell
+  // that something from a link had to be dropped
+  const { problem } = parseBookingSelection(query, today, venue);
   const [cover, ...photos] = venue.imageUrls;
   const sports = [...new Set(venue.courts.map((court) => court.sport))].sort();
 
@@ -96,7 +95,7 @@ export default async function VenuePage({ params, searchParams }: Props) {
 
       <section aria-labelledby="booking" className="flex flex-col gap-4">
         <h2 id="booking" className="type-section-title">
-          Chọn ngày và sân
+          Chọn ngày và giờ
         </h2>
         {venue.courts.length === 0 ? (
           <EmptyState
@@ -109,23 +108,7 @@ export default async function VenuePage({ params, searchParams }: Props) {
             Cơ sở này hiện chưa mở sân nào để đặt.
           </EmptyState>
         ) : (
-          <>
-            <DateStrip
-              today={today}
-              selected={selection.date}
-              days={bookableDates(today).map((date) => ({
-                date,
-                // Another day keeps the court. Its times may be taken there, so they are dropped
-                href: venueHref(slug, { date, courtId: selection.courtId }),
-              }))}
-            />
-            <CourtPicker
-              courts={venue.courts}
-              selected={selection.courtId}
-              hrefFor={(courtId) => venueHref(slug, { date: selection.date, courtId })}
-            />
-            <SelectionPanel venue={venue} selection={selection} today={today} />
-          </>
+          <BookingPanel venue={venue} today={today} urlProblem={problem} />
         )}
       </section>
 

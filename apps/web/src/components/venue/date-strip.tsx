@@ -9,10 +9,13 @@ export function DateStrip({
   days,
   selected,
   today,
+  onPick,
 }: {
   days: { date: string; href: string }[];
   selected: string;
   today: string;
+  /** Changes the day in the browser, without asking the server for the page again */
+  onPick: (date: string) => void;
 }) {
   const list = useRef<HTMLUListElement>(null);
 
@@ -38,6 +41,12 @@ export function DateStrip({
               scroll={false}
               prefetch={false}
               aria-current={date === selected ? 'date' : undefined}
+              onClick={(event) => {
+                // Ctrl, Shift or the middle button still open the link as usual
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                event.preventDefault();
+                onPick(date);
+              }}
               className="type-numeric flex h-14 w-16 flex-col items-center justify-center rounded-lg border-2 border-court-cover bg-card aria-[current]:border-ink aria-[current]:bg-ball"
             >
               <span>{date === today ? 'Nay' : weekdayName(date)}</span>

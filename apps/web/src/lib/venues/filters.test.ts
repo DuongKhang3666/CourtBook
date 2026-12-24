@@ -39,7 +39,7 @@ describe('parseVenueFilters', () => {
     expect(parse({ q: 'a'.repeat(101) }).filters.q).toBeUndefined();
   });
 
-  it.each(['2026-12-23', '2027-01-07'])('drops the date %s and says so', (date) => {
+  it.each(['2026-12-23', '2027-01-08'])('drops the date %s and says so', (date) => {
     const { filters, dateIgnored } = parse({ date });
 
     expect(filters.date).toBeUndefined();

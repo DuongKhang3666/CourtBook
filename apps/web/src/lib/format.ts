@@ -46,3 +46,45 @@ export function formatDateFromToday(date: string, today: string) {
   if (date === addDays(today, 1)) return `ngày mai, ${formatDate(date)}`;
   return formatDate(date);
 }
+
+const compact = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+/** For a narrow grid cell: 60000 -> "60k", 1250000 -> "1,25tr". Never the only place a price is. */
+export function formatShortMoney(amount: number) {
+  if (amount < 1000) return `${amount}đ`;
+  if (amount < 1_000_000) return `${compact.format(amount / 1000)}k`;
+  return `${compact.format(amount / 1_000_000)}tr`;
+}
+
+/** 90 -> "1,5 giờ" */
+export const formatDuration = (minutes: number) => `${compact.format(minutes / 60)} giờ`;
+
+const vietnamClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: APP_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** The day and the minute of that day in Vietnam, for a timestamp from the API. */
+export function vietnamMoment(instant: string | number) {
+  const at = new Date(instant);
+  const [hours, minutes] = vietnamClock.format(at).split(':').map(Number);
+  return { date: todayInVietnam(at), minute: hours! * 60 + minutes! };
+}
+
+/** "18:00 T4 23/12" */
+export function formatDeadline(instant: string | number) {
+  const { date, minute } = vietnamMoment(instant);
+  return `${formatMinute(minute)} ${formatDate(date)}`;
+}
+
+/** Minutes from midnight: "18:00–19:30" */
+export const formatTimeRangeOfDay = (startMinute: number, endMinute: number) =>
+  `${formatMinute(startMinute)}–${formatMinute(endMinute)}`;
+
+/** "18:00–19:30". A booking never crosses midnight, so an end at midnight reads "24:00". */
+export function formatTimeRange(startAt: string, endAt: string) {
+  const start = vietnamMoment(startAt).minute;
+  const length = (Date.parse(endAt) - Date.parse(startAt)) / 60_000;
+  return formatTimeRangeOfDay(start, start + length);
+}

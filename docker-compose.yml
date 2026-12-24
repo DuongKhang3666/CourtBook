@@ -1,0 +1,26 @@
+# Only the database runs in Docker; the apps run with pnpm.
+name: courtbook
+
+services:
+  postgres:
+    # Keep in sync with apps/api/test/helpers/postgres.ts
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: courtbook
+      POSTGRES_PASSWORD: courtbook
+      POSTGRES_DB: courtbook
+    ports:
+      # Bound to localhost because the password above is only for development
+      - '127.0.0.1:${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      # PostgreSQL 18+ images expect the volume here, not in .../data
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h forces TCP, so the temporary init server does not count as healthy
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U courtbook -d courtbook']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:

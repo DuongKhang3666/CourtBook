@@ -137,9 +137,6 @@ test('a booking that has started cannot be cancelled', async ({ page }) => {
   // The server now says it is not possible any more
   server.booking = { ...server.booking, cancellation: null };
   await dialog(page).getByRole('button', { name: 'Giữ đơn' }).click();
-  await trigger(page)
-    .click({ trial: true })
-    .catch(() => {});
   await page.reload();
   await expect(main(page)).toContainText(server.booking.code);
   await expect(trigger(page)).toBeHidden();

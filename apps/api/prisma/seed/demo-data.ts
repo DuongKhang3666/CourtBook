@@ -107,7 +107,10 @@ type VenueInput = Omit<
   'id' | 'ownerId' | 'city' | 'phone' | 'images' | 'courts' | 'rejectionReason'
 > & {
   owner: DemoUser;
-  /** Numbers of the files public/images/venues/court-N.webp in the web app */
+  /**
+   * Numbers of the files public/images/venues/court-N.webp in the web app, the cover first.
+   * 1, 2 and 6 show badminton, 3, 4 and 7 pickleball, 5 and 8 fit both.
+   */
   images: number[];
   courts: { sport: Sport; count: number; prices: Prices }[];
   rejectionReason?: string;
@@ -169,7 +172,7 @@ export const VENUES: DemoVenue[] = [
     openMinute: hour(6),
     closeMinute: hour(24),
     status: 'ACTIVE',
-    images: [5, 6],
+    images: [3, 7],
     courts: [
       {
         sport: 'PICKLEBALL',
@@ -189,7 +192,7 @@ export const VENUES: DemoVenue[] = [
     openMinute: hour(6),
     closeMinute: hour(22),
     status: 'ACTIVE',
-    images: [3, 7],
+    images: [5, 8],
     courts: [
       {
         sport: 'BADMINTON',
@@ -214,7 +217,7 @@ export const VENUES: DemoVenue[] = [
     openMinute: hour(5.5),
     closeMinute: hour(22.5),
     status: 'ACTIVE',
-    images: [4, 1],
+    images: [6, 1],
     courts: [
       {
         sport: 'BADMINTON',
@@ -233,7 +236,7 @@ export const VENUES: DemoVenue[] = [
     openMinute: hour(6),
     closeMinute: hour(22),
     status: 'PENDING_APPROVAL',
-    images: [8, 5],
+    images: [4, 3],
     courts: [
       {
         sport: 'PICKLEBALL',
@@ -254,7 +257,7 @@ export const VENUES: DemoVenue[] = [
     status: 'REJECTED',
     rejectionReason:
       'Địa chỉ chưa có số nhà nên khách không tìm được sân. Vui lòng bổ sung số nhà rồi lưu lại để gửi duyệt.',
-    images: [2, 3],
+    images: [2, 6],
     courts: [
       {
         sport: 'BADMINTON',

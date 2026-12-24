@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { buildBookings } from '../seed/bookings';
 import { ACTIVE_VENUES, CUSTOMERS, VENUES } from '../seed/demo-data';
 import { depositOf, priceOf, refundPercentOf } from '../seed/rules';
@@ -56,6 +58,14 @@ it('demo prices cover the opening hours and lie on both sides of the deposit thr
   );
   expect(Math.min(...prices)).toBeLessThan(150_000);
   expect(Math.max(...prices)).toBeGreaterThan(150_000);
+});
+
+it('every picture of a demo venue is a file of the web app', () => {
+  const publicFolder = resolve(__dirname, '../../../web/public');
+  const missing = VENUES.flatMap((venue) => venue.images).filter(
+    (url) => !existsSync(resolve(publicFolder, `.${url}`)),
+  );
+  expect(missing).toEqual([]);
 });
 
 describe('bookings, with every fifth day of a year as "today"', () => {

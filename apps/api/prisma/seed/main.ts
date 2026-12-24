@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { describeError } from '../../src/common/logging/describe-error';
+import { createAdapter } from '../../src/common/prisma/create-adapter';
 import { PrismaClient } from '../../src/generated/prisma/client';
 import { ADMIN, CUSTOMERS, DEMO_PASSWORD, LOCAL_ADMIN_PASSWORD, OWNERS } from './demo-data';
 import { checkTarget } from './safety';
@@ -18,9 +18,7 @@ async function main() {
   const { databaseUrl, target, adminPassword } = checkTarget(process.env);
   console.log(`Seeding ${target} ...`);
 
-  const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: databaseUrl, connectionTimeoutMillis: 10_000 }),
-  });
+  const prisma = new PrismaClient({ adapter: createAdapter(databaseUrl, 10_000) });
   try {
     const now = new Date();
     const result = await seedDemoData(prisma, { now, adminPassword });

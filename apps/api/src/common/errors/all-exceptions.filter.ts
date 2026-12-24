@@ -2,6 +2,7 @@ import type { ErrorCode, ErrorResponse } from '@courtbook/shared';
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { describeError } from '../logging/describe-error';
+import { isDatabaseUnavailable } from '../prisma/is-database-unavailable';
 import { AppException } from './app.exception';
 
 type DefaultError = { code: ErrorCode; message: string };
@@ -9,6 +10,11 @@ type DefaultError = { code: ErrorCode; message: string };
 const INTERNAL_ERROR: DefaultError = {
   code: 'INTERNAL_ERROR',
   message: 'Có lỗi ở máy chủ. Vui lòng thử lại.',
+};
+
+const UNAVAILABLE: DefaultError = {
+  code: 'DATABASE_UNAVAILABLE',
+  message: 'Hệ thống đang tạm gián đoạn. Vui lòng thử lại sau.',
 };
 
 const DEFAULTS: Record<number, DefaultError> = {
@@ -30,7 +36,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const request = http.getRequest<Request>();
     const response = http.getResponse<Response>();
     const requestId = String(response.locals.requestId ?? '');
-    const status = statusOf(exception);
+    const unavailable = isDatabaseUnavailable(exception);
+    const status = unavailable ? 503 : statusOf(exception);
 
     // Full details stay in the server log. The query string is left out because it may hold tokens.
     if (status >= 500) {
@@ -50,7 +57,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
             requestId,
           }
         : {
-            ...(DEFAULTS[status] ?? (status < 500 ? DEFAULTS[400]! : INTERNAL_ERROR)),
+            ...(unavailable
+              ? UNAVAILABLE
+              : (DEFAULTS[status] ?? (status < 500 ? DEFAULTS[400]! : INTERNAL_ERROR))),
             details: {},
             requestId,
           };

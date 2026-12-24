@@ -101,6 +101,20 @@ export function usePayDeposit(bookingId: string) {
   });
 }
 
+/** Cancels my booking. Sending it twice is safe: the second answer is the same booking. */
+export function useCancelBooking(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.request(`/bookings/${id}/cancel`, { method: 'POST', body: {}, schema: bookingSchema }),
+    onSuccess(booking) {
+      queryClient.setQueryData(['booking', id], booking);
+      void queryClient.invalidateQueries({ queryKey: ['my-bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['availability'] });
+    },
+  });
+}
+
 export function useBooking(
   id: string,
   /** Milliseconds until the next request, or false to stop asking */

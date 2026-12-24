@@ -15,6 +15,7 @@ import { formatDeadline, formatMoney, vietnamMoment } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
 import { BookingFacts, CancellationPolicy } from './booking-facts';
 import { BookingError, BookingSkeleton } from './booking-states';
+import { CancelBooking } from './cancel-booking';
 import { HoldCountdown } from './hold-countdown';
 import { PayDeposit } from './pay-deposit';
 import { StatusBadge } from './status-badge';
@@ -39,6 +40,10 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
   // The hold just ran out on screen: ask the server what the booking is now
   const { refetch } = query;
   const reload = useCallback(() => void refetch(), [refetch]);
+  const refresh = useCallback(async () => {
+    const result = await refetch({ throwOnError: true });
+    return result.data!;
+  }, [refetch]);
   useEffect(() => {
     if (holdEnded) void refetch();
   }, [holdEnded, refetch]);
@@ -132,10 +137,20 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
               <strong className="font-semibold tabular-nums">
                 {formatMoney(booking.cancellation.refundAmount)}
               </strong>{' '}
-              ({booking.cancellation.refundPercent}% tiền cọc đã trả). Hủy đơn trên web chưa mở.
+              ({booking.cancellation.refundPercent}% tiền cọc đã trả).
             </p>
           )}
         </>
+      )}
+      {page === 'detail' && (
+        <CancelBooking
+          booking={booking}
+          available={
+            (status === 'PENDING_PAYMENT' || status === 'CONFIRMED') &&
+            Date.parse(booking.startAt) > now
+          }
+          refresh={refresh}
+        />
       )}
 
       <div className="flex flex-wrap gap-2">

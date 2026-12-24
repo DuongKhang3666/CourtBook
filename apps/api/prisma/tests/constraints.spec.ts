@@ -10,14 +10,24 @@ const UNIQUE_VIOLATION = '23505';
 const RESTRICT_VIOLATION = '23001';
 const DEADLOCK = '40P01';
 
+/**
+ * For transactions that compete with each other. By default Prisma gives up with P2028 when a
+ * transaction gets no connection within 2 seconds, or is not done 5 seconds after it started.
+ * On a busy machine that hides the PostgreSQL error the test is about.
+ */
+const PATIENT = { maxWait: 30_000, timeout: 30_000 };
+
 interface PrismaPgError {
+  code?: string;
   meta?: { driverAdapterError?: { cause?: { originalCode?: string; originalMessage?: string } } };
 }
 
 /** What PostgreSQL said, from the error thrown by Prisma 7 with the pg adapter. */
 function postgresError(error: unknown) {
-  const cause = (error as PrismaPgError | undefined)?.meta?.driverAdapterError?.cause;
-  return { code: cause?.originalCode, message: cause?.originalMessage };
+  const { code, meta } = (error ?? {}) as PrismaPgError;
+  const cause = meta?.driverAdapterError?.cause;
+  // Falls back to the code of Prisma, so that a failed test says P2028 instead of undefined
+  return { code: cause?.originalCode ?? code, message: cause?.originalMessage };
 }
 
 const errorCodes = (results: PromiseSettledResult<unknown>[]) =>
@@ -189,15 +199,10 @@ describe('database constraints', () => {
     it('has no deadlocks when each transaction locks the court first', async () => {
       const results = await Promise.allSettled(
         Array.from({ length: 100 }, () =>
-          prisma.$transaction(
-            async (tx) => {
-              await tx.$queryRaw`SELECT id FROM courts WHERE id = ${courtId}::uuid FOR NO KEY UPDATE`;
-              await book('18:00', '19:00', {}, tx);
-            },
-            // 100 transactions share 50 connections. By default Prisma gives up (P2028) when one
-            // does not get a connection within 2 seconds, which happens on a busy machine.
-            { maxWait: 30_000, timeout: 30_000 },
-          ),
+          prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT id FROM courts WHERE id = ${courtId}::uuid FOR NO KEY UPDATE`;
+            await book('18:00', '19:00', {}, tx);
+          }, PATIENT),
         ),
       );
 
@@ -370,7 +375,7 @@ describe('database constraints', () => {
         if (++started === 2) release();
         await bothStarted;
         await tx.court.update({ where: { id: second }, data: { name: 'Locked' } });
-      });
+      }, PATIENT);
 
     const results = await Promise.allSettled([
       lockBoth(courts[0], courts[1]),

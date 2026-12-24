@@ -164,7 +164,7 @@ describe('booking rules cannot be bypassed', () => {
               }),
             });
           },
-          { maxWait: 30_000 },
+          { maxWait: 30_000, timeout: 30_000 },
         );
       }),
     );

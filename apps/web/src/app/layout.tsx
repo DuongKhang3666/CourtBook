@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Archivo } from 'next/font/google';
+import { LockedAccountNotice } from '@/components/auth/locked-account-notice';
 import { SiteHeader } from '@/components/layout/site-header';
 import { Providers } from '@/components/providers';
 import './globals.css';
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className="min-h-dvh">
         <Providers>
           <SiteHeader />
+          <LockedAccountNotice />
           <main id="main" tabIndex={-1} className="mx-auto max-w-content px-4 py-8">
             {children}
           </main>

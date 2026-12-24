@@ -29,7 +29,7 @@ test.describe('sign-up', () => {
       await page.getByLabel('Số điện thoại').fill('0912345678');
       await page.getByLabel('Email').fill(account.email.toUpperCase());
       await page.getByLabel('Mật khẩu').fill(PASSWORD);
-      await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+      await page.getByRole('button', { name: 'Đăng ký' }).click();
 
       await expect(page).toHaveURL(isChoice);
       await accountButton(page, account).click();
@@ -49,7 +49,7 @@ test.describe('sign-up', () => {
     await page.getByLabel('Số điện thoại').fill('0912345678');
     await page.getByLabel('Email').fill(email);
     await page.getByLabel('Mật khẩu').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await page.getByRole('button', { name: 'Đăng ký' }).click();
 
     const input = page.getByLabel('Email');
     await expect(input).toHaveAccessibleDescription(
@@ -64,7 +64,7 @@ test.describe('sign-up', () => {
   }) => {
     const account = newAccount();
     await page.goto('/register');
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).press('Enter');
+    await page.getByRole('button', { name: 'Đăng ký' }).press('Enter');
     const name = page.getByLabel('Họ và tên');
     await expect(name).toBeFocused();
     await expect(name).toHaveAttribute('aria-invalid', 'true');

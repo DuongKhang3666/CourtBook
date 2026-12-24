@@ -168,6 +168,90 @@ describe('refresh after 401', () => {
   });
 });
 
+describe('account locked while signed in', () => {
+  /** A fake API that refuses the locked account. `server` records what was asked. */
+  function setupLocked({ accessExpired = false, logoutStatus = 204 } = {}) {
+    const server = { requests: [] as string[] };
+    const { clientSide } = setup();
+    const client = createApiClient({
+      ...clientSide,
+      fetch: async (input) => {
+        const path = String(input).replace('/api/v1', '');
+        server.requests.push(path);
+        if (path === '/auth/logout') {
+          return logoutStatus === 204
+            ? new Response(null, { status: 204 })
+            : apiError(logoutStatus, 'INTERNAL_ERROR');
+        }
+        // An expired access token is noticed first, the lock only by the refresh
+        if (accessExpired && path !== '/auth/refresh') return apiError(401, 'UNAUTHORIZED');
+        return apiError(403, 'ACCOUNT_DISABLED');
+      },
+    });
+    const onDisabled = jest.fn();
+    const onExpired = jest.fn();
+    client.onAccountDisabled(onDisabled);
+    client.onSessionExpired(onExpired);
+    return { server, client, clientSide, onDisabled, onExpired };
+  }
+
+  const logouts = (requests: string[]) => requests.filter((path) => path === '/auth/logout');
+
+  it('removes the cookies once and tells the app, without retrying', async () => {
+    const { server, client, onDisabled } = setupLocked();
+
+    const results = await Promise.allSettled([me(client), client.request('/me/bookings')]);
+
+    expect(results).toMatchObject([
+      { status: 'rejected', reason: { status: 403, code: 'ACCOUNT_DISABLED' } },
+      { status: 'rejected', reason: { status: 403, code: 'ACCOUNT_DISABLED' } },
+    ]);
+    expect(server.requests).toEqual(['/auth/me', '/me/bookings', '/auth/logout']);
+    expect(onDisabled.mock.calls).toEqual([[true]]);
+  });
+
+  it('does the same when the refresh is what reports the lock', async () => {
+    const { server, client, onDisabled, onExpired } = setupLocked({ accessExpired: true });
+
+    await expect(me(client)).rejects.toMatchObject({ status: 401 });
+
+    expect(server.requests).toEqual(['/auth/me', '/auth/refresh', '/auth/logout']);
+    expect(onDisabled).toHaveBeenCalledTimes(1);
+    expect(onExpired).not.toHaveBeenCalled();
+  });
+
+  it('still tells the app, and does not loop, when the logout fails', async () => {
+    const { server, client, onDisabled } = setupLocked({ logoutStatus: 500 });
+
+    await expect(me(client)).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED' });
+
+    expect(logouts(server.requests)).toHaveLength(1);
+    expect(onDisabled.mock.calls).toEqual([[false]]);
+  });
+
+  it('keeps the cookies of a login that happened while the request was on its way', async () => {
+    const { server, client, clientSide, onDisabled } = setupLocked();
+
+    const request = me(client);
+    clientSide.sessionClock.set(clientSide.now()); // signed in again, for example in another tab
+    await expect(request).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED' });
+
+    expect(logouts(server.requests)).toHaveLength(0);
+    expect(onDisabled).not.toHaveBeenCalled();
+  });
+
+  it('leaves a refused login to the login form', async () => {
+    const { server, client, onDisabled } = setupLocked();
+
+    await expect(
+      client.changeSession(() => client.request('/auth/login', { method: 'POST', body: {} })),
+    ).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED' });
+
+    expect(server.requests).toEqual(['/auth/login']);
+    expect(onDisabled).not.toHaveBeenCalled();
+  });
+});
+
 describe('responses', () => {
   const clientAnswering = (respond: () => Promise<Response>) =>
     createApiClient({ ...setup().clientSide, fetch: respond });

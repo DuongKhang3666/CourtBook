@@ -4,7 +4,7 @@ import { cn } from 'cn';
 
 // Every size is at least 44px tall, the minimum touch target (spec 12.8).
 // The focus ring comes from the global `:focus-visible` rule in globals.css.
-const buttonVariants = cva(
+const variants = cva(
   "inline-flex items-center justify-center gap-2 rounded-lg border border-transparent text-center text-base font-medium transition-colors select-none motion-reduce:transition-none data-disabled:cursor-not-allowed data-disabled:opacity-70 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-5",
   {
     variants: {
@@ -28,16 +28,22 @@ const buttonVariants = cva(
   },
 );
 
+/**
+ * Classes for a link that looks like a button. `cn` lets a class in `className` replace the
+ * default one, such as `px-2` over `px-4`: plain joining would keep both.
+ */
+const buttonVariants = (props?: Parameters<typeof variants>[0]) => cn(variants(props));
+
 function Button({
   className,
   variant = 'default',
   size = 'default',
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+}: ButtonPrimitive.Props & VariantProps<typeof variants>) {
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={buttonVariants({ variant, size, className })}
       {...props}
     />
   );

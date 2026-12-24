@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
+  "buildCommand": "case \"$API_URL\" in ''|*/) echo 'Set API_URL, without a trailing slash' >&2; exit 1;; esac; pnpm --filter @courtbook/shared build && pnpm exec next build"
+}

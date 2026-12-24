@@ -1,4 +1,5 @@
 import { types } from 'node:util';
+import { QUERY_TIMEOUT_MESSAGE } from './database-client';
 import { isFromDatabaseSocket } from './database-socket';
 
 // Whether an error means "the database could not serve this request right now" (answer 503), as
@@ -9,6 +10,7 @@ const DRIVER_MESSAGES = new Set([
   'timeout exceeded when trying to connect', // every connection of the pool stayed busy
   'Connection terminated due to connection timeout',
   'Connection terminated unexpectedly',
+  QUERY_TIMEOUT_MESSAGE, // no answer within `query_timeout`
   // The connection broke during a transaction, and its next query found it unusable
   'Client has encountered a connection error and is not queryable',
 ]);

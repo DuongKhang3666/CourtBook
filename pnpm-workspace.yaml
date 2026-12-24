@@ -10,6 +10,9 @@ onlyBuiltDependencies:
 # Optional native speedups and notices that are not needed
 ignoredBuiltDependencies:
   - '@parcel/watcher'
+  - '@scarf/scarf' # install statistics of swagger-ui-dist
   - cpu-features
+  # tsx brings it; the binary arrives as an optional dependency, so its script is not needed
+  - esbuild
   - protobufjs
   - ssh2

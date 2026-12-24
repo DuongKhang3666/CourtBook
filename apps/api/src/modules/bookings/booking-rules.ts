@@ -149,18 +149,20 @@ export function cancellationAt(
   return { refundPercent, refundAmount: refundAmountOf(paid, refundPercent) };
 }
 
-/**
- * The owner may mark a customer as absent from the start until the end of the game. After that
- * the booking is COMPLETED, and the spec has no way from there to NO_SHOW. This is the only place
- * that knows this rule.
- */
+/** Owners often do this at closing time or the next morning, when the game is already over. */
+const NO_SHOW_HOURS_AFTER_END = 24;
+
+/** From the start of the game until 24 hours after its end. Only this function knows the rule. */
 export function canMarkNoShow(
   booking: StatusRow & { startAt: Date; source: BookingSource },
   now: Date,
 ): boolean {
+  const status = statusAt(booking, now);
+  const lastMoment = booking.endAt.getTime() + NO_SHOW_HOURS_AFTER_END * MS_PER_HOUR;
   return (
     booking.source !== BookingSource.BLOCK && // nobody was expected
-    statusAt(booking, now) === BookingStatus.CONFIRMED &&
-    booking.startAt <= now
+    (status === BookingStatus.CONFIRMED || status === BookingStatus.COMPLETED) &&
+    booking.startAt <= now &&
+    now.getTime() <= lastMoment
   );
 }

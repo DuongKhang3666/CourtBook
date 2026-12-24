@@ -122,14 +122,16 @@ export class OwnerBookingsController {
   @ApiOperation({
     summary: 'The customer did not come',
     description:
-      'From the start until the end of the game, for ONLINE and WALK_IN. The venue keeps the ' +
-      'deposit. Marking it again returns the same booking.',
+      'From the start of the game until 24 hours after its end, for ONLINE and WALK_IN. The ' +
+      'venue keeps the deposit. Marking it again returns the same booking.',
   })
   @ApiParam({ name: 'id', description: 'Booking id' })
   @ApiOkResponse({ standardSchema: ownerBookingSchema })
   @ApiNotFoundResponse({ description: 'No such booking at my venues' })
   @ApiConflictResponse({
-    description: 'INVALID_STATUS: not CONFIRMED, not started yet, already over, or a BLOCK',
+    description:
+      'INVALID_STATUS: not started yet, over for more than 24 hours, a BLOCK, or a booking that ' +
+      'is not CONFIRMED or COMPLETED',
   })
   @ApiServiceUnavailableResponse({ description: OVERLOADED })
   async markNoShow(

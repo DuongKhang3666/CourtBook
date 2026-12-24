@@ -2,6 +2,7 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { CalendarResponse, OwnerBooking, ReportSummaryResponse } from '@courtbook/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { instantOf } from '../../src/modules/availability/vietnam-time';
+import { BookingStatusJob } from '../../src/modules/bookings/booking-status.job';
 import {
   allWeek,
   api,
@@ -462,17 +463,27 @@ describe('a no-show', () => {
     expect((await markAt(booking.id, 1090)).body).toMatchObject({ status: 'NO_SHOW' });
   });
 
+  // After the end the job may have written COMPLETED or not. That must not make a difference.
+  describe.each(['CONFIRMED', 'COMPLETED'] as const)('while %s is stored', (stored) => {
+    it.each([
+      ['at the end', 1140, 0, 200],
+      ['24 hours after the end', 1140 + 1440, 0, 200],
+      ['one millisecond later', 1140 + 1440, 1, 409],
+    ])('%s answers', async (_name, minute, ms, status) => {
+      const booking = await online({ status: stored });
+      const response = await markAt(booking.id, minute, ms);
+      expect(response.status).toBe(status);
+      if (status === 409) expect(response.body.code).toBe('INVALID_STATUS');
+      expect(await savedStatus(booking.id)).toBe(status === 200 ? 'NO_SHOW' : stored);
+    });
+  });
+
   it.each([
     ['one millisecond before the start', 1080, -1, 409],
     ['at the start', 1080, 0, 200],
-    ['one millisecond before the end', 1140, -1, 200],
-    // Still CONFIRMED in the database, because the job has not run
-    ['at the end', 1140, 0, 409],
   ])('%s answers', async (_name, minute, ms, status) => {
     const booking = await online();
-    const response = await markAt(booking.id, minute, ms);
-    expect(response.status).toBe(status);
-    if (status === 409) expect(response.body.code).toBe('INVALID_STATUS');
+    expect((await markAt(booking.id, minute, ms)).status).toBe(status);
     expect(await savedStatus(booking.id)).toBe(status === 200 ? 'NO_SHOW' : 'CONFIRMED');
   });
 
@@ -481,9 +492,10 @@ describe('a no-show', () => {
     const blocked = (await block({ startMinute: 1140 }).expect(201)).body as OwnerBooking;
     expect((await markAt(counter.id, 1080)).status).toBe(200);
     expect((await markAt(blocked.id, 1140)).body.code).toBe('INVALID_STATUS');
+    expect((await markAt(blocked.id, 1200)).body.code).toBe('INVALID_STATUS');
   });
 
-  it.each(['CANCELLED', 'EXPIRED', 'COMPLETED', 'PENDING_PAYMENT'] as const)(
+  it.each(['CANCELLED', 'EXPIRED', 'PENDING_PAYMENT'] as const)(
     'is refused for a booking that is %s',
     async (status) => {
       const booking = await online({ status, holdExpiresAt: instantOf(tomorrow, 1090) });
@@ -534,8 +546,9 @@ it('gives the report the right numbers', async () => {
     occupancyRate: 4 / 8,
   });
 
-  // Only the deposit is left of the booking of somebody who did not come
-  freezeTime(instantOf(tomorrow, 1150));
+  // Only the deposit is left of the booking of somebody who did not come, also the next morning
+  freezeTime(instantOf(tomorrow, 1440 + 480));
+  await app.get(BookingStatusJob).run();
   const cookie = await cookieFor(app, owner.id);
   await noShow(absent.id, cookie).expect(200);
   expect(await report(cookie)).toMatchObject({

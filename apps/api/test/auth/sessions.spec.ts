@@ -7,7 +7,9 @@ import {
   createUser,
   get,
   login,
+  PASSWORD,
   post,
+  profile,
   setCookies,
   valueOf,
   type Container,
@@ -187,6 +189,126 @@ describe('login', () => {
 
     expect(await prisma.refreshToken.count({ where: { userId } })).toBe(1);
   });
+});
+
+describe('signing in on a browser that already has a session', () => {
+  const signIn = (cookie: string, as = email, password = PASSWORD) =>
+    post(app, 'login', cookie).send({ email: as, password });
+
+  let other: string;
+
+  beforeEach(async () => {
+    other = `other-${sequence}@example.test`;
+    await createUser(app, other);
+  });
+
+  it('ends that session, but not the ones on other devices', async () => {
+    const phone = await login(app, email);
+    const old = await login(app, email);
+
+    const next = cookiesOf(await signIn(old.refresh).expect(200));
+
+    await refresh(old.refresh).expect(401);
+    await refresh(next.refresh).expect(200);
+    await refresh(phone.refresh).expect(200);
+  });
+
+  it('ends it when signing in to another account', async () => {
+    const old = await login(app, email);
+
+    const next = cookiesOf(await signIn(old.refresh, other).expect(200));
+
+    expect(await usableTokens()).toBe(0);
+    await refresh(next.refresh).expect(200);
+  });
+
+  it('ends it when registering a new account', async () => {
+    const old = await login(app, email);
+
+    const response = await post(app, 'register', old.refresh)
+      .send(profile(`new-${sequence}@example.test`))
+      .expect(201);
+
+    expect(await usableTokens()).toBe(0);
+    await refresh(cookiesOf(response).refresh).expect(200);
+  });
+
+  it('keeps it when signing in or registering fails', async () => {
+    const old = await login(app, email);
+    await prisma.user.update({ where: { email: other }, data: { isActive: false } });
+
+    await signIn(old.refresh, email, 'wrong').expect(401);
+    await signIn(old.refresh, other).expect(403);
+    await signIn(old.refresh, 'not an email').expect(400);
+    await post(app, 'register', old.refresh).send(profile(email)).expect(409);
+
+    await refresh(old.refresh).expect(200);
+  });
+
+  it('succeeds when the old cookie is forged, expired, unknown or revoked', async () => {
+    const revoked = await login(app, email);
+    await post(app, 'logout', revoked.refresh).expect(204);
+    const sign = (secret: string, expiresIn: number) =>
+      `refresh_token=${new JwtService().sign({ sub: userId }, { secret, expiresIn })}`;
+
+    const cookies = [
+      'refresh_token=garbage',
+      'refresh_token=j:{"a":1}',
+      sign('another-secret-0123456789-abcdefgh', 60),
+      sign(testEnv.JWT_REFRESH_SECRET, -1),
+      sign(testEnv.JWT_REFRESH_SECRET, 60),
+      revoked.refresh,
+    ];
+    for (const cookie of cookies) {
+      const next = cookiesOf(await signIn(cookie).expect(200));
+      await refresh(next.refresh).expect(200);
+    }
+  });
+
+  it('ends it even when the cookie sent is an already rotated token', async () => {
+    const old = await login(app, email);
+    const current = cookiesOf(await refresh(old.refresh).expect(200));
+
+    await signIn(old.refresh, other).expect(200);
+
+    await refresh(current.refresh).expect(401);
+  });
+
+  it('works for simultaneous sign-ins with the same old cookie', async () => {
+    const old = await login(app, email);
+
+    const responses = await Promise.all(Array.from({ length: 6 }, () => signIn(old.refresh)));
+
+    expect(responses.map((response) => response.status)).toEqual(Array<number>(6).fill(200));
+    expect(await usableTokens()).toBe(6);
+    await refresh(old.refresh).expect(401);
+  });
+
+  it('does not deadlock when two browsers swap accounts', async () => {
+    for (let round = 0; round < 25; round++) {
+      const mine = await login(app, email);
+      const theirs = await login(app, other);
+
+      const responses = await Promise.all([
+        signIn(mine.refresh, other),
+        signIn(theirs.refresh, email),
+      ]);
+
+      expect(responses.map((response) => response.status)).toEqual([200, 200]);
+      await refresh(mine.refresh).expect(401);
+      await refresh(theirs.refresh).expect(401);
+    }
+  }, 60_000);
+
+  it('leaves nothing usable of the old session when a refresh runs at the same time', async () => {
+    for (let round = 0; round < 25; round++) {
+      const old = await login(app, email);
+
+      await Promise.all([refresh(old.refresh), signIn(old.refresh, other).expect(200)]);
+
+      expect(await usableTokens()).toBe(0);
+    }
+  }, 60_000);
 });
 
 describe('logout', () => {

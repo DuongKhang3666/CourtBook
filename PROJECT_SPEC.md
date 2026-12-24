@@ -120,7 +120,7 @@ courtbook/
 | Chủ sân hủy | 100% |
 
 - Tỷ lệ hoàn tính trên **tiền cọc khách đã trả**, không tính trên tổng tiền đơn.
-- Khách chỉ hủy được trước giờ bắt đầu. Đã đến giờ chơi thì không hủy được; khách vắng mặt thì chủ sân đánh dấu `NO_SHOW` và giữ tiền cọc.
+- Khách và chủ sân chỉ hủy được đơn trước giờ bắt đầu. Đã đến giờ chơi thì không ai hủy được; khách vắng mặt thì chủ sân đánh dấu `NO_SHOW` và giữ tiền cọc.
 
 Bản đầu không gọi API hoàn tiền: hệ thống ghi `REFUND_PENDING`, admin xử lý rồi đánh dấu `REFUNDED`.
 
@@ -199,6 +199,8 @@ CREATE TABLE bookings (
 ```
 
 > Đã chạy thử đoạn SQL này trên PostgreSQL 19: 100 request đồng thời vào các khung giờ chồng nhau, lặp 10 lần, lần nào cũng chỉ 1 thành công và 99 nhận lỗi `23P01`. Đây là thử ở mức database. Project vẫn phải có test riêng qua API.
+>
+> Đo lại trong project: luôn chỉ 1 đơn thành công, nhưng khi `INSERT` thẳng, có lượt các request deadlock lẫn nhau và mất hơn 90 giây. Vì vậy luồng ở 6.1 khóa dòng `courts` trước. Constraint bảo đảm đúng, khóa bảo đảm nhanh.
 
 **Vì sao không kiểm tra bằng `SELECT` rồi `INSERT`:** hai request có thể cùng thấy trống rồi cùng ghi. Constraint để database quyết định, nên vẫn đúng khi chạy nhiều server. `UNIQUE(court_id, start_at)` cũng không đủ, vì không bắt được 18:00–20:00 trùng 19:00–21:00.
 
@@ -212,6 +214,7 @@ CREATE TABLE bookings (
 1. Kiểm tra đầu vào, sân đang hoạt động, giờ mở cửa và giới hạn đơn chờ.
 2. Tính giá và tiền cọc ở backend.
 3. Mở transaction:
+   - Khóa dòng `users` của khách, rồi khóa dòng `courts` bằng `SELECT ... FOR NO KEY UPDATE`. Khóa `users` để giới hạn 2 đơn chờ không bị vượt khi gửi đồng thời, khóa `courts` để tránh deadlock. Mọi luồng khóa theo cùng thứ tự này.
    - Chuyển đơn `PENDING_PAYMENT` đã quá hạn và chồng giờ này sang `EXPIRED`.
    - `INSERT` đơn mới với `hold_expires_at = now() + 10 phút`.
 4. Lỗi `23P01`: trả HTTP 409, mã `SLOT_TAKEN`.
@@ -224,6 +227,7 @@ Bước dọn đơn quá hạn trong transaction là cần thiết: job chạy m
 
 Người dùng tự đăng ký tài khoản sandbox tại <https://sandbox.vnpayment.vn/devreg/>.
 Tài liệu: <https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html>. Đọc lại trước khi code.
+Tài khoản sandbox của người dùng dùng tên miền `sandbox.vnpaytest.vn` (đã kiểm tra: chứng chỉ cấp cho VNPAY). Địa chỉ cổng thanh toán lấy từ `VNP_PAY_URL`, không viết cứng.
 
 **Tạo URL thanh toán:**
 - `vnp_Amount` = tiền cọc × 100.
@@ -273,6 +277,7 @@ VNPay gọi lại tối đa 10 lần, cách nhau 5 phút khi nhận `01`, `04`, 
 | POST | `/bookings/:id/payments` | Chủ đơn |
 | GET | `/payments/vnpay/ipn` | VNPay (xác thực chữ ký) |
 | GET | `/payments/vnpay/return` | Công khai, chỉ hiển thị |
+| GET | `/owner/venues`, `/owner/venues/:id` | OWNER |
 | POST, PATCH | `/owner/venues`, `/owner/venues/:id` | OWNER |
 | POST, PATCH | `/owner/venues/:id/courts`, `/owner/courts/:id` | OWNER |
 | PUT | `/owner/courts/:id/price-rules` | OWNER |
@@ -346,6 +351,8 @@ Mọi trang có đủ trạng thái đang tải, rỗng và lỗi.
 - Không ghi mật khẩu, token hay secret vào log.
 
 **Biến môi trường:** `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `WEB_ORIGIN`, `API_URL`, `VNP_TMN_CODE`, `VNP_HASH_SECRET`, `VNP_PAY_URL`, `VNP_RETURN_URL`
+
+**Tùy chọn:** `PORT`, `TRUST_PROXY_HOPS` (số proxy trước API, mặc định 0), `RATE_LIMIT_ENABLED`, `SCHEDULER_ENABLED` (mặc định bật)
 
 ---
 

@@ -5,28 +5,6 @@
 
 ---
 
-## 0. Hướng dẫn cho Claude ở session mới
-
-**Bối cảnh:** Người dùng (Việt Nam) làm project full stack này để đưa vào CV. Họ phải tự giải thích được mọi phần khi phỏng vấn.
-
-**Hỏi 3 câu này trước khi viết code** (người dùng chưa trả lời):
-1. Đang biết ngôn ngữ/framework nào?
-2. Ứng tuyển intern, fresher hay junior, thiên về frontend, backend hay full stack?
-3. Mỗi tuần có bao nhiêu giờ, có hạn chót không?
-
-Stack ở mục 3 là **mặc định đề xuất, chưa được người dùng xác nhận**. Nếu họ đã quen Java/Spring hoặc .NET thì đổi backend, giữ nguyên nghiệp vụ, database và API.
-
-**Cách làm việc:**
-- Trả lời bằng tiếng Việt. Code, tên biến và commit bằng tiếng Anh.
-- Làm từng milestone ở mục 11. Không sinh toàn bộ project trong một lượt.
-- Sau mỗi phần quan trọng, giải thích ngắn *vì sao* làm vậy và nhà tuyển dụng có thể hỏi gì.
-- Phần lõi (đặt sân, thanh toán) phải có test trước khi sang phần khác.
-- Dùng phiên bản ổn định mới nhất tại thời điểm cài và kiểm tra tài liệu chính thức, không dựa vào trí nhớ.
-- Không thêm tính năng ngoài phạm vi ở mục 2 khi chưa hỏi.
-- Đội agent do `agent-lead` chỉ huy. Phân công, thứ tự, model và effort ở mục 14.
-
----
-
 ## 1. Tổng quan
 
 **Vấn đề:** Nhiều sân nhận đặt lịch qua Zalo/điện thoại và ghi sổ, nên dễ trùng lịch, khách không biết giờ nào trống và chủ sân khó theo dõi doanh thu.
@@ -69,7 +47,7 @@ App mobile, chat, tìm bạn chơi, giải đấu, mã giảm giá, tiền thậ
 
 ---
 
-## 3. Công nghệ mặc định
+## 3. Công nghệ (đã chốt)
 
 | Phần | Lựa chọn | Lý do |
 |---|---|---|
@@ -686,7 +664,7 @@ platform  data    auth   catalog   booking   ui    qa
 
 | Lead làm | Lead không làm |
 |---|---|
-| Hỏi người dùng 3 câu ở mục 0 và chốt công nghệ | Viết code tính năng |
+| Giữ đúng công nghệ đã chốt ở mục 3 | Viết code tính năng |
 | Chia đợt thành việc nhỏ, giao đúng agent | Tự quyết nghiệp vụ mà spec chưa nói |
 | Chọn mức effort theo 14.4 | Bỏ qua lỗi nghiêm trọng của `qa-engineer` |
 | Merge, xử lý xung đột, chạy toàn bộ test | Push, deploy, nhập secret |
@@ -776,7 +754,7 @@ Lead đổi mức cho một lần giao việc bằng tham số `effort` hoặc `
 
 | Khi nào | Nói với lead |
 |---|---|
-| Bắt đầu | "Đọc spec, hỏi tôi 3 câu ở mục 0, rồi chạy đợt 1." |
+| Bắt đầu | "Đọc spec, rồi chạy đợt 1." |
 | Đợt tiếp theo | "Duyệt. Chạy đợt 2." |
 | Chưa hiểu phần vừa làm | "Khoan sang đợt mới. Giải thích lại phần [tên phần]." |
 | Có lỗi | "[Mô tả lỗi]. Giao đúng agent sửa và viết test tái hiện trước." |

@@ -11,6 +11,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:seed": "tsx prisma/seed/main.ts",
     "db:studio": "prisma studio"
   },
   "dependencies": {
@@ -44,6 +45,7 @@
     "supertest": "^7.3.2",
     "testcontainers": "^12.2.3",
     "ts-jest": "^29.4.15",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   }
 }

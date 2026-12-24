@@ -21,6 +21,7 @@
     "db:generate": "pnpm --filter @courtbook/api db:generate",
     "db:migrate": "pnpm --filter @courtbook/api db:migrate",
     "db:deploy": "pnpm --filter @courtbook/api db:deploy",
+    "db:seed": "pnpm setup:deps && pnpm --filter @courtbook/api db:seed",
     "db:studio": "pnpm --filter @courtbook/api db:studio"
   },
   "devDependencies": {

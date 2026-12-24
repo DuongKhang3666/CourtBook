@@ -238,7 +238,8 @@ model Booking {
   @@map("bookings")
 }
 
-// One row per payment attempt
+// One row per payment attempt.
+// SQL only: payments_one_success_per_booking, a unique index on booking_id where status is SUCCESS.
 model Payment {
   id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingId     String        @map("booking_id") @db.Uuid

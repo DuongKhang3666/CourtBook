@@ -6,6 +6,7 @@ import { startPostgres } from '../../test/helpers/postgres';
 // PostgreSQL error codes
 const EXCLUSION_VIOLATION = '23P01';
 const CHECK_VIOLATION = '23514';
+const UNIQUE_VIOLATION = '23505';
 const RESTRICT_VIOLATION = '23001';
 const DEADLOCK = '40P01';
 
@@ -326,6 +327,19 @@ describe('database constraints', () => {
       ['payments_refund_valid', { refundAmount: 30_001 }],
     ])('%s refuses %j', async (constraint, overrides) => {
       await expectRefused(pay(overrides), CHECK_VIOLATION, constraint);
+    });
+
+    it('allows several attempts but only one SUCCESS per booking', async () => {
+      const { bookingId } = await pay({ status: 'FAILED' });
+      const retry = (status: 'SUCCESS' | 'REFUND_PENDING') =>
+        prisma.payment.create({
+          data: { bookingId, txnRef: `TXN-${++sequence}`, amount: 30_000, status },
+        });
+      await retry('SUCCESS');
+
+      await expectRefused(retry('SUCCESS'), UNIQUE_VIOLATION, 'payments_one_success_per_booking');
+      // What the API does with a second successful payment (section 6.2)
+      await retry('REFUND_PENDING');
     });
 
     it('are never deleted together with a booking, court or account', async () => {

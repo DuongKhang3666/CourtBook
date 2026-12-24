@@ -2,7 +2,7 @@
 
 Web đặt sân cầu lông và pickleball. Yêu cầu chi tiết nằm ở [PROJECT_SPEC.md](PROJECT_SPEC.md).
 
-**Hiện trạng (milestone 1):** mới có khung chạy được. API có health check và Swagger, web có trang tạm, chưa có tính năng đặt sân.
+**Hiện trạng:** đã có khung chạy được, schema database và phần nền của API. API mới có health check và Swagger, web có trang tạm, chưa có tính năng đặt sân.
 
 Công nghệ: Next.js (App Router), NestJS, PostgreSQL, Prisma, pnpm workspaces, Docker Compose, GitHub Actions.
 
@@ -36,7 +36,7 @@ Các lệnh dùng được trên PowerShell, macOS và Linux. Chạy tại thư 
    pnpm db:up
    ```
 
-4. Áp dụng migration (hiện chưa có migration nào, lệnh này để kiểm tra kết nối).
+4. Tạo bảng bằng migration. Chạy lại bước này mỗi khi kéo code có migration mới.
 
    ```sh
    pnpm db:deploy
@@ -71,18 +71,20 @@ PostgreSQL dùng 5433 để tránh đụng bản cài sẵn ở cổng 5432.
 
 ## Lệnh thường dùng
 
-| Lệnh               | Việc                                                                       |
-| ------------------ | -------------------------------------------------------------------------- |
-| `pnpm dev`         | Chạy API, web và build lại `packages/shared` khi sửa                       |
-| `pnpm lint`        | ESLint và kiểm tra định dạng Prettier                                      |
-| `pnpm format`      | Định dạng lại code                                                         |
-| `pnpm typecheck`   | Kiểm tra kiểu toàn repo                                                    |
-| `pnpm test`        | Test của API (tự bật PostgreSQL tạm bằng Testcontainers, không cần `.env`) |
-| `pnpm build`       | Build production                                                           |
-| `pnpm db:migrate`  | Tạo và áp dụng migration mới khi phát triển                                |
-| `pnpm db:deploy`   | Áp dụng các migration đã có                                                |
-| `pnpm db:generate` | Sinh lại Prisma Client sau khi sửa schema                                  |
-| `pnpm db:studio`   | Mở Prisma Studio để xem dữ liệu                                            |
+| Lệnh               | Việc                                                 |
+| ------------------ | ---------------------------------------------------- |
+| `pnpm dev`         | Chạy API, web và build lại `packages/shared` khi sửa |
+| `pnpm lint`        | ESLint và kiểm tra định dạng Prettier                |
+| `pnpm format`      | Định dạng lại code                                   |
+| `pnpm typecheck`   | Kiểm tra kiểu toàn repo                              |
+| `pnpm test`        | Test của `packages/shared` và API, không cần `.env`  |
+| `pnpm build`       | Build production                                     |
+| `pnpm db:migrate`  | Tạo và áp dụng migration mới khi phát triển          |
+| `pnpm db:deploy`   | Áp dụng các migration đã có                          |
+| `pnpm db:generate` | Sinh lại Prisma Client sau khi sửa schema            |
+| `pnpm db:studio`   | Mở Prisma Studio để xem dữ liệu                      |
+
+Test của API tự bật PostgreSQL tạm bằng Testcontainers (cần Docker), không đụng database ở máy bạn.
 
 Chạy bản build: `pnpm build`, rồi `pnpm --filter @courtbook/api start` và `pnpm --filter @courtbook/web start` ở hai cửa sổ.
 Next.js chốt rewrite `/api/*` lúc build, nên `API_URL` phải đúng **trước khi** build.
@@ -92,8 +94,8 @@ Next.js chốt rewrite `/api/*` lúc build, nên `API_URL` phải đúng **trư�
 ```text
 apps/
   api/                 NestJS
-    prisma/            schema và migration
-    src/common/        cấu hình env, lỗi chung, requestId, Prisma, health
+    prisma/            schema, migration và test cho database
+    src/common/        env, lỗi chung, HTTP (requestId, Origin, rate limit), lịch chạy, Prisma, health
     src/modules/       mỗi nghiệp vụ một module (hiện còn rỗng)
     test/              test và helper Testcontainers
   web/                 Next.js, Tailwind, shadcn/ui
@@ -110,6 +112,27 @@ docker-compose.yml     PostgreSQL cho máy cá nhân
 - Trong code nghiệp vụ, ném `AppException` để tự đặt `code` và thông báo. Exception khác chỉ trả thông báo chung, tránh lộ chi tiết nội bộ.
 - Kiểm tra đầu vào bằng Zod: `@Body(new ZodValidationPipe(schema))`.
 - Lấy biến môi trường bằng `@Inject(ENV) env: Env`, không đọc `process.env` trong module.
+- Đọc cookie bằng `request.cookies`.
+- Request `POST`, `PUT`, `PATCH`, `DELETE` phải có header `Origin` đúng bằng `WEB_ORIGIN`, nếu không sẽ nhận 403. `GET` không bị kiểm tra, nên IPN của VNPay gọi được.
+- Giới hạn tần suất: gắn `@RateLimit(số lần, số giây)` lên route. Đếm theo IP, riêng từng route, vượt thì nhận 429. Route không gắn thì không bị giới hạn.
+- Job định kỳ dùng `@Cron` hoặc `@Interval`. Test tắt job và rate limit (xem `test/helpers/app.ts`).
+
+### Gọi thử API
+
+- Swagger: nút "Try it out" cho request thay đổi dữ liệu chỉ chạy khi mở qua cổng web, <http://localhost:3000/api/v1/docs>. Mở ở cổng 4000 thì `Origin` là của API nên bị 403.
+- curl hoặc Postman: thêm header `Origin: http://localhost:3000`.
+
+## Khi deploy: đặt `TRUST_PROXY_HOPS`
+
+API đứng sau proxy nên địa chỉ kết nối tới nó là của proxy. IP khách nằm trong header `X-Forwarded-For`: mỗi proxy ghi thêm một mục vào **bên phải**, còn phần bên trái do khách tự gửi được. `TRUST_PROXY_HOPS` là số proxy được tin, tính từ bên phải. Mặc định `0` là không tin header này.
+
+Số đúng phụ thuộc nền tảng nên phải đo sau khi deploy:
+
+1. Đặt `TRUST_PROXY_HOPS=1`, gọi một route có rate limit (ví dụ đăng nhập) qua web và xem header `X-RateLimit-Remaining`.
+2. Gọi từ hai mạng khác nhau (wifi và 4G). Nếu hai bên dùng chung bộ đếm thì số đang nhỏ quá, tăng thêm 1 và thử lại.
+3. Gọi lại kèm `X-Forwarded-For: 1.2.3.4` rồi đổi sang giá trị khác. Nếu bộ đếm quay về đầu thì số đang lớn quá, giảm đi 1.
+
+Giới hạn còn lại: API có địa chỉ công khai (VNPay cần gọi IPN), nên người gọi thẳng vào API, bỏ qua web, đi qua ít proxy hơn và có thể tự ghi IP giả để né rate limit. Bộ đếm cũng nằm trong bộ nhớ: khởi động lại là mất, và không chia sẻ giữa nhiều bản chạy.
 
 ## Lỗi hay gặp
 
@@ -117,6 +140,7 @@ docker-compose.yml     PostgreSQL cho máy cá nhân
 | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | API dừng ngay với `Invalid environment variables`                    | Tạo `.env` ở thư mục gốc và điền đúng các biến được nêu tên            |
 | `pnpm db:up` báo cổng đã được dùng                                   | Đổi `POSTGRES_PORT` và cổng trong `DATABASE_URL`                       |
+| Gọi `POST` bị 403 `FORBIDDEN`                                        | Mở web đúng địa chỉ trong `WEB_ORIGIN` (không dùng `127.0.0.1`)        |
 | Health trả 503 `DATABASE_UNAVAILABLE`                                | Kiểm tra `docker compose ps`, chạy `pnpm db:up`                        |
 | `pnpm test` báo không tìm thấy container runtime                     | Bật Docker rồi chạy lại. Lần đầu cần tải image nên lâu hơn             |
 | `Cannot find module` tới `generated/prisma` hoặc `@courtbook/shared` | `pnpm db:generate && pnpm build:shared` (PowerShell 5: chạy từng lệnh) |

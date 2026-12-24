@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { bookingLengthError, dayRangeSchema, isBookingLengthValid } from './bookings';
+import {
+  bookingAmountsSchema,
+  bookingLengthError,
+  dayRangeSchema,
+  isBookingLengthValid,
+} from './bookings';
 import {
   bookingSourceSchema,
   bookingStatusSchema,
@@ -16,7 +21,6 @@ import {
   isMinuteRangeValid,
   minuteRangeError,
   minuteSchema,
-  moneySchema,
   noteSchema,
   phoneSchema,
   pricePerHourSchema,
@@ -58,6 +62,7 @@ export type CreateVenueRequest = z.infer<typeof createVenueRequestSchema>;
 /**
  * PATCH /owner/venues/:id. Only the sent fields change.
  * When just one of openMinute/closeMinute is sent, the API must compare it with the saved one.
+ * Updating a REJECTED venue sends it back to PENDING_APPROVAL.
  */
 export const updateVenueRequestSchema = venueFields
   .partial()
@@ -118,7 +123,10 @@ export const ownerCourtSchema = courtSchema.extend({
 });
 export type OwnerCourt = z.infer<typeof ownerCourtSchema>;
 
-/** Response of the venue endpoints. Unlike the public detail, it includes inactive courts. */
+/**
+ * GET /owner/venues/:id, and the response of POST and PATCH.
+ * Unlike the public detail, it includes inactive courts.
+ */
 export const ownerVenueSchema = venueDetailSchema.extend({
   status: venueStatusSchema,
   rejectionReason: z.string().nullable(),
@@ -126,10 +134,27 @@ export const ownerVenueSchema = venueDetailSchema.extend({
 });
 export type OwnerVenue = z.infer<typeof ownerVenueSchema>;
 
+/** GET /owner/venues: every venue of the owner in any status, without courts and prices. */
+export const ownerVenueListResponseSchema = z.object({
+  items: z.array(
+    ownerVenueSchema.pick({
+      id: true,
+      slug: true,
+      name: true,
+      address: true,
+      district: true,
+      city: true,
+      status: true,
+      rejectionReason: true,
+    }),
+  ),
+});
+export type OwnerVenueListResponse = z.infer<typeof ownerVenueListResponseSchema>;
+
 // Calendar and bookings at the counter
 
 /** A booking as the venue owner sees it. Contains customer data: never use it in a public route. */
-export const ownerBookingSchema = z.object({
+export const ownerBookingSchema = bookingAmountsSchema.extend({
   id: idSchema,
   code: z.string(),
   courtId: idSchema,
@@ -137,7 +162,6 @@ export const ownerBookingSchema = z.object({
   status: bookingStatusSchema,
   startAt: instantSchema,
   endAt: instantSchema,
-  totalAmount: moneySchema,
   holdExpiresAt: instantSchema.nullable(),
   /** Null for BLOCK. */
   customerName: z.string().nullable(),
@@ -164,7 +188,7 @@ export const calendarResponseSchema = z.object({
 });
 export type CalendarResponse = z.infer<typeof calendarResponseSchema>;
 
-/** POST /owner/courts/:id/walk-ins. The API calculates the price, as for online bookings. */
+/** POST /owner/courts/:id/walk-ins. The API calculates the price. There is no deposit. */
 export const createWalkInRequestSchema = dayRangeSchema
   .extend({
     customerName: textSchema(100),

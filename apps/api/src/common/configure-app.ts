@@ -1,18 +1,38 @@
 import type { INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
+import type { Express } from 'express';
+import { ENV, type Env } from './config/env';
 import { AllExceptionsFilter } from './errors/all-exceptions.filter';
+import { checkOrigin } from './http/check-origin';
 import { requestId } from './http/request-id';
 
 export const API_PREFIX = 'api/v1';
 
 /** Setup shared by main.ts and the tests, so tests exercise the same HTTP behaviour. */
 export function configureApp(app: INestApplication) {
+  const env = app.get<Env>(ENV);
+
+  // `request.ip` is read this many entries from the right of X-Forwarded-For. Entries further
+  // left are written by the client and ignored. 0 means the header is not trusted at all.
+  (app.getHttpAdapter().getInstance() as Express).set('trust proxy', env.TRUST_PROXY_HOPS);
+
+  // Order matters: the id comes first so that a rejected request has one too
   app.use(requestId);
+  app.use(checkOrigin(env.WEB_ORIGIN));
+  app.use(cookieParser());
   app.setGlobalPrefix(API_PREFIX);
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
 
-  const config = new DocumentBuilder().setTitle('CourtBook API').setVersion('1').build();
+  const config = new DocumentBuilder()
+    .setTitle('CourtBook API')
+    .setDescription(
+      `"Try it out" for POST, PUT, PATCH and DELETE works only when this page is opened through ` +
+        `the web app (${new URL(env.WEB_ORIGIN).origin}/${API_PREFIX}/docs): the API checks Origin.`,
+    )
+    .setVersion('1')
+    .build();
   // Under the API prefix so it is also reachable through the web app's /api rewrite
   SwaggerModule.setup(`${API_PREFIX}/docs`, app, () => SwaggerModule.createDocument(app, config));
 }

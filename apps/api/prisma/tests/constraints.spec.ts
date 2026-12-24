@@ -109,6 +109,8 @@ describe('database constraints', () => {
         status: 'CONFIRMED',
         startAt: at(start),
         endAt: at(end),
+        totalAmount: 100_000,
+        depositAmount: 30_000,
         ...overrides,
       },
     });
@@ -203,6 +205,10 @@ describe('database constraints', () => {
       ['bookings_time_valid', '19:00', '19:00', {}],
       ['bookings_time_valid', '19:00', '18:00', {}],
       ['bookings_amount_valid', '18:00', '19:00', { totalAmount: -2 }],
+      ['bookings_deposit_valid', '18:00', '19:00', { depositAmount: 100_001 }],
+      ['bookings_deposit_online_only', '18:00', '19:00', { depositAmount: 0 }],
+      ['bookings_deposit_online_only', '18:00', '19:00', { source: 'WALK_IN' }],
+      ['bookings_deposit_online_only', '18:00', '19:00', { source: 'BLOCK' }],
       ['bookings_online_has_user', '18:00', '19:00', { userId: null }],
       ['bookings_pending_has_hold', '18:00', '19:00', { status: 'PENDING_PAYMENT' }],
       ['bookings_half_hour', '18:15', '19:30', {}],
@@ -211,8 +217,20 @@ describe('database constraints', () => {
       await expectRefused(book(start, end, overrides), CHECK_VIOLATION, constraint);
     });
 
-    it.each(['WALK_IN', 'BLOCK'] as const)('accepts %s without a customer', async (source) => {
-      await book('18:00', '19:00', { source, userId: null, createdById: ownerId });
+    it.each(['WALK_IN', 'BLOCK'] as const)(
+      'accepts %s without a customer and deposit',
+      async (source) => {
+        await book('18:00', '19:00', {
+          source,
+          depositAmount: 0,
+          userId: null,
+          createdById: ownerId,
+        });
+      },
+    );
+
+    it('accepts a deposit equal to the total', async () => {
+      await book('18:00', '19:00', { totalAmount: 500, depositAmount: 500 });
     });
   });
 
@@ -265,6 +283,7 @@ describe('database constraints', () => {
       ['price_rules_minutes_half_hour', { startMinute: 315 }],
       ['price_rules_minutes_half_hour', { endMinute: 1015 }],
       ['price_rules_price_valid', { pricePerHour: -2 }],
+      ['price_rules_price_valid', { pricePerHour: 0 }],
       ['price_rules_price_valid', { pricePerHour: 80_001 }],
     ])('%s refuses %j', async (constraint, overrides) => {
       await expectRefused(addRule(overrides), CHECK_VIOLATION, constraint);
@@ -295,7 +314,7 @@ describe('database constraints', () => {
         data: {
           bookingId: booking.id,
           txnRef: `TXN-${++sequence}`,
-          amount: 100_000,
+          amount: 30_000,
           ...overrides,
         },
       });
@@ -304,7 +323,7 @@ describe('database constraints', () => {
     it.each<[string, Partial<Prisma.PaymentUncheckedCreateInput>]>([
       ['payments_amount_valid', { amount: -1 }],
       ['payments_refund_valid', { refundAmount: -1 }],
-      ['payments_refund_valid', { refundAmount: 100_001 }],
+      ['payments_refund_valid', { refundAmount: 30_001 }],
     ])('%s refuses %j', async (constraint, overrides) => {
       await expectRefused(pay(overrides), CHECK_VIOLATION, constraint);
     });

@@ -75,7 +75,9 @@ export const adminRefundSchema = z.object({
   /** Transaction number at VNPay, needed to look the payment up there. */
   providerTxnNo: z.string().nullable(),
   status: refundStatusSchema,
+  /** The deposit that was paid. */
   amount: moneySchema,
+  /** The part of it to give back. */
   refundAmount: moneySchema,
   paidAt: instantSchema.nullable(),
   refundedAt: instantSchema.nullable(),

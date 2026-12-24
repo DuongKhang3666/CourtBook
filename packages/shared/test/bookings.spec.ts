@@ -5,6 +5,7 @@ import {
   createBookingRequestSchema,
   createWalkInRequestSchema,
   myBookingsQuerySchema,
+  quoteResponseSchema,
   venueListQuerySchema,
 } from '../src';
 
@@ -41,8 +42,30 @@ describe('createBookingRequestSchema', () => {
   });
 
   it('drops an amount sent by the client', () => {
-    expect(createBookingRequestSchema.parse({ ...valid, totalAmount: 1 })).toEqual(valid);
+    expect(
+      createBookingRequestSchema.parse({ ...valid, totalAmount: 1, depositAmount: 1 }),
+    ).toEqual(valid);
   });
+});
+
+it('a quote must say how much is paid now and at the venue', () => {
+  // The example from section 4 of the spec
+  const quote = {
+    courtId: id,
+    startAt: '2026-12-24T09:30:00.000Z',
+    endAt: '2026-12-24T11:00:00.000Z',
+    slots: [
+      { startMinute: 990, price: 40_000 },
+      { startMinute: 1020, price: 60_000 },
+      { startMinute: 1050, price: 60_000 },
+    ],
+    totalAmount: 160_000,
+    depositAmount: 48_000,
+    payAtVenueAmount: 112_000,
+  };
+
+  expect(quoteResponseSchema.parse(quote)).toEqual(quote);
+  expect(quoteResponseSchema.safeParse({ ...quote, depositAmount: undefined }).success).toBe(false);
 });
 
 it('a walk-in follows the 1-4 hour limit, a block does not', () => {

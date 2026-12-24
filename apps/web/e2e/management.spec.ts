@@ -209,6 +209,63 @@ test('a rejected venue shows the reason and goes back to the admin when it is sa
   await admin.context().close();
 });
 
+test('the admin sees the description and prices of every court before deciding', async ({
+  browser,
+}) => {
+  const owner = await ownerWithVenue(browser);
+  const call = async (method: 'POST' | 'PATCH' | 'PUT', path: string, data: object) => {
+    const response = await owner.page.context().request.fetch(`/api/v1/owner/${path}`, {
+      method,
+      data,
+      headers: { Origin: WEB_URL },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()) as { id: string };
+  };
+  await call('PATCH', `venues/${owner.id}`, { description: 'Ba sân trong nhà.\nCó chỗ để xe.' });
+  const court = (name: string) =>
+    call('POST', `venues/${owner.id}/courts`, { name, sport: 'BADMINTON' });
+  const priced = await court('Sân có giá');
+  await call('PUT', `courts/${priced.id}/price-rules`, {
+    rules: [{ dayType: 'WEEKDAY', startMinute: 360, endMinute: 1020, pricePerHour: 70000 }],
+  });
+  await court('Sân chưa giá');
+  const off = await court('Sân đã nghỉ');
+  await call('PATCH', `courts/${off.id}`, { isActive: false });
+
+  // Straight to the venue, not through a list
+  const admin = await adminPage(browser);
+  // The list of the page after logging in has arrived, so it is not counted below
+  await expect(admin.getByRole('link', { name: owner.name })).toBeVisible();
+  const lists: string[] = [];
+  admin.on('request', (request) => {
+    if (request.url().includes('/api/v1/admin/venues?')) lists.push(request.url());
+  });
+  await admin.goto(`/admin/venues?venue=${owner.id}`);
+  await expect(admin.getByRole('heading', { level: 1, name: owner.name })).toBeVisible();
+  await expect(admin.getByRole('main')).toContainText('Có chỗ để xe.');
+  const card = (name: string) => admin.getByRole('article', { name, exact: true });
+  await expect(card('Sân có giá')).toContainText('06:00–17:0070.000đ/giờ');
+  await expect(card('Sân có giá')).toContainText('17:00–22:00Chưa có giá');
+  await expect(card('Sân chưa giá')).toContainText('Chưa có giá, khách không đặt được sân này.');
+  await expect(card('Sân đã nghỉ')).toContainText('(đã tắt)');
+  await expect(card('Sân đã nghỉ')).not.toContainText('Chưa có giá');
+  expect(lists).toEqual([]);
+  await expectNoSideScroll(admin);
+
+  // Still allowed, but said once more
+  await admin.getByRole('button', { name: 'Duyệt cơ sở' }).click();
+  await expect(dialog(admin)).toContainText('Chưa có giá: Sân chưa giá.');
+  await dialog(admin).getByRole('button', { name: 'Duyệt cơ sở' }).click();
+  // Besides this notice, the list that loads for the first time is a status too
+  await expect(admin.getByText(`Đã duyệt "${owner.name}".`)).toBeVisible();
+
+  await admin.goto(`/admin/venues?venue=${randomUUID()}`);
+  await expect(admin.getByText('Không tìm thấy cơ sở này.')).toBeVisible();
+  await owner.page.context().close();
+  await admin.context().close();
+});
+
 test('a venue that somebody else decided on first says so', async ({ browser }) => {
   const owner = await ownerWithVenue(browser);
   const admin = await adminPage(browser);
@@ -308,7 +365,8 @@ test('customers and guests cannot open the pages of owners and the admin', async
   await expect(page).toHaveURL(`/login?next=${encodeURIComponent(`/owner/venues/${owner.id}`)}`);
 
   await signUp(page.context());
-  for (const path of ['/owner/venues', `/owner/venues/${owner.id}`, '/admin/venues']) {
+  const paths = ['/owner/venues', `/owner/venues/${owner.id}`, '/owner/reports', '/admin/venues'];
+  for (const path of paths) {
     await page.goto(path);
     await expect(
       page.getByRole('heading', { name: 'Bạn không có quyền xem trang này' }),

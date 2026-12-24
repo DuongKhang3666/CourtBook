@@ -87,7 +87,10 @@ export function VenueForm({ venue }: { venue?: OwnerVenue }) {
         router.push(`/owner/venues/${created.id}/courts`);
         return;
       }
-      const changes = changesOf(body, venue);
+      // Compared with what this form was opened with, not with a newer answer of the API: only
+      // what was typed here is sent, so a change made elsewhere meanwhile is not undone
+      const opened = formState.defaultValues as VenueFormValues;
+      const changes = changesOf(body, { ...venue, ...opened });
       if (!changes) return setSaved('Chưa có gì thay đổi.');
       const result = await update.mutateAsync(changes);
       reset(valuesOfVenue(result));

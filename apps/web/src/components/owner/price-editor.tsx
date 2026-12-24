@@ -54,6 +54,12 @@ export function PriceEditor({ venue, court }: { venue: OwnerVenue; court: OwnerC
   const draftKey = `prices:${user?.id}:${court.id}`;
   const saved = rowsOfRules(court.priceRules);
   const [rows, setRows] = useState(() => readDraft<PriceRow[]>(draftKey) ?? saved);
+  // Newer prices from the server replace a list that nobody has touched
+  const [base, setBase] = useState(saved);
+  if (!samePrices(base, saved)) {
+    setBase(saved);
+    if (samePrices(rows, base)) setRows(saved);
+  }
   const dirty = !samePrices(rows, saved);
   const draft = useDraft(draftKey, rows, dirty);
 

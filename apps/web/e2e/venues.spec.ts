@@ -102,8 +102,11 @@ test('a search without results can be cleared', async ({ page }) => {
   await expect(page.getByText('Không có cơ sở nào khớp bộ lọc.')).toBeVisible();
   await page.getByRole('link', { name: 'Xóa bộ lọc' }).click();
 
-  // Only the 4 approved venues of the 6
-  await expect(cards(page)).toHaveCount(4);
+  // The 4 approved venues of the 6 seeded ones. Other tests may have added venues of their own
+  for (const name of ['Mây Tre', 'Sao Khuê', 'Bến Gió', 'Hẻm Nắng']) {
+    await expect(cards(page).filter({ hasText: name })).toHaveCount(1);
+  }
+  await expect(cards(page).filter({ hasText: /Đồi Cát|Suối Mơ/ })).toHaveCount(0);
   await expect(page.getByLabel('Tên cơ sở')).toHaveValue('');
 });
 

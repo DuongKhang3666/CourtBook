@@ -4,7 +4,9 @@
 
 Web đặt sân cầu lông và pickleball. Yêu cầu chi tiết nằm ở [PROJECT_SPEC.md](PROJECT_SPEC.md).
 
-**Hiện trạng:** đã có khung chạy được, schema database và phần nền của API. API mới có health check và Swagger, web có trang tạm, chưa có tính năng đặt sân.
+**Hiện trạng:** khách đăng ký, đăng nhập, tìm sân, xem lưới giờ trống, giữ chỗ và xem đơn của mình trên web. API đã có phần quản lý cơ sở, sân, bảng giá của chủ sân và duyệt cơ sở của admin. Chưa có: thanh toán VNPay (chỗ giữ tự hết hạn) và báo cáo doanh thu.
+
+Muốn đưa lên Internet: xem [Deploy từng bước](#deploy-từng-bước).
 
 Công nghệ: Next.js (App Router), NestJS, PostgreSQL, Prisma, pnpm workspaces, Docker Compose, GitHub Actions.
 
@@ -116,6 +118,7 @@ PostgreSQL dùng 5433 để tránh đụng bản cài sẵn ở cổng 5432.
 | `pnpm typecheck`   | Kiểm tra kiểu toàn repo                              |
 | `pnpm test`        | Test của `packages/shared` và API, không cần `.env`  |
 | `pnpm build`       | Build production                                     |
+| `pnpm test:e2e`    | Test trên trình duyệt thật (Playwright)              |
 | `pnpm db:migrate`  | Tạo và áp dụng migration mới khi phát triển          |
 | `pnpm db:deploy`   | Áp dụng các migration đã có                          |
 | `pnpm db:seed`     | Tạo hoặc làm mới dữ liệu mẫu                         |
@@ -123,6 +126,12 @@ PostgreSQL dùng 5433 để tránh đụng bản cài sẵn ở cổng 5432.
 | `pnpm db:studio`   | Mở Prisma Studio để xem dữ liệu                      |
 
 Test của API tự bật PostgreSQL tạm bằng Testcontainers (cần Docker), không đụng database ở máy bạn.
+
+`pnpm test:e2e` cũng tự bật database tạm, build và chạy web ở cổng 3100, API ở cổng 4100. Lần đầu cần tải trình duyệt:
+
+```sh
+pnpm --filter @courtbook/web exec playwright install chromium
+```
 
 Chạy bản build: `pnpm build`, rồi `pnpm --filter @courtbook/api start` và `pnpm --filter @courtbook/web start` ở hai cửa sổ.
 Next.js chốt rewrite `/api/*` lúc build, nên `API_URL` phải đúng **trước khi** build.
@@ -134,13 +143,18 @@ apps/
   api/                 NestJS
     prisma/            schema, migration, dữ liệu mẫu (seed/) và test cho database
     src/common/        env, lỗi chung, HTTP (requestId, Origin, rate limit), lịch chạy, Prisma, health
-    src/modules/       mỗi nghiệp vụ một module (hiện còn rỗng)
+    src/modules/       mỗi nghiệp vụ một module (payments và reports còn rỗng)
     test/              test và helper Testcontainers
   web/                 Next.js, Tailwind, shadcn/ui
-    src/app/           trang, layout, design tokens (globals.css)
-packages/shared/       code dùng chung cho api và web
+    src/app/           các trang, layout, design tokens (globals.css)
+    src/components/    thành phần giao diện
+    src/lib/           gọi API, phiên đăng nhập, hàm dùng chung
+    e2e/               test Playwright
+packages/shared/       schema Zod và kiểu dùng chung cho api và web
 docker-compose.yml     PostgreSQL cho máy cá nhân
-.github/workflows/     CI: lint, typecheck, test, build
+render.yaml            cấu hình deploy API (Render)
+scripts/               lệnh build cho Render
+.github/workflows/     CI: lint, typecheck, test, build, test trình duyệt
 ```
 
 ## Quy ước của API
@@ -151,6 +165,10 @@ docker-compose.yml     PostgreSQL cho máy cá nhân
 - Trong code nghiệp vụ, ném `AppException` để tự đặt `code` và thông báo. Exception khác chỉ trả thông báo chung, tránh lộ chi tiết nội bộ.
 - Kiểm tra đầu vào bằng Zod: `@Body(new ZodValidationPipe(schema))`.
 - Lấy biến môi trường bằng `@Inject(ENV) env: Env`, không đọc `process.env` trong module.
+- **Mọi route đều cần đăng nhập** nếu không nói gì khác (guard đặt cho toàn app). Ba decorator ở `modules/auth/auth.decorators.ts`:
+  - `@Public()`: ai cũng gọi được.
+  - `@Roles('OWNER')`: chỉ vai trò này, người khác nhận 403. Vai trò không nói ai sở hữu gì: kiểm tra chủ sở hữu bằng `ownership.ts`.
+  - `@CurrentUser() user: User`: người đang đăng nhập. Không dùng trên route `@Public()`.
 - Đọc cookie bằng `request.cookies`.
 - Request `POST`, `PUT`, `PATCH`, `DELETE` phải có header `Origin` đúng bằng `WEB_ORIGIN`, nếu không sẽ nhận 403. `GET` không bị kiểm tra, nên IPN của VNPay gọi được.
 - Giới hạn tần suất: gắn `@RateLimit(số lần, số giây)` lên route. Đếm theo IP, riêng từng route, vượt thì nhận 429. Route không gắn thì không bị giới hạn.
@@ -161,27 +179,161 @@ docker-compose.yml     PostgreSQL cho máy cá nhân
 - Swagger: nút "Try it out" cho request thay đổi dữ liệu chỉ chạy khi mở qua cổng web, <http://localhost:3000/api/v1/docs>. Mở ở cổng 4000 thì `Origin` là của API nên bị 403.
 - curl hoặc Postman: thêm header `Origin: http://localhost:3000`.
 
-## Khi deploy: tạo JWT secret mới
+## Deploy từng bước
 
-Hai secret trong `.env.example` là công khai, ai biết cũng tự ký được token `ADMIN`. Tạo hai giá trị khác nhau, mỗi lần chạy lệnh này cho một biến:
+**Deploy** là chạy ứng dụng trên máy chủ để người khác mở được bằng một đường link. Project dùng ba dịch vụ miễn phí:
 
-```sh
+| Phần         | Dịch vụ            | Việc                       |
+| ------------ | ------------------ | -------------------------- |
+| Database     | Neon               | PostgreSQL                 |
+| API (NestJS) | Render             | Đọc cấu hình `render.yaml` |
+| Web          | Vercel (gói Hobby) | Đọc `apps/web/vercel.json` |
+
+Trình duyệt chỉ nói chuyện với địa chỉ của web. Vercel chuyển tiếp `/api/*` sang Render (gọi là **rewrite**), nhờ vậy cookie đăng nhập thuộc đúng trang web. **Biến môi trường** là các giá trị cấu hình bạn gõ vào trang quản trị của dịch vụ, không nằm trong code.
+
+Không commit và không gửi cho ai chuỗi kết nối, mật khẩu, secret.
+
+### Giới hạn gói miễn phí
+
+Xem lại các trang này trước khi làm, vì giới hạn có thể đổi (số liệu ghi ngày 25/12/2026).
+
+| Dịch vụ | Giới hạn chính                                                                                                                    | Nguồn                                                                                  |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Neon    | Không cần thẻ. 1 GB mỗi project, 100 CU-giờ mỗi tháng (khoảng 400 giờ ở 0,25 CU), ngủ sau 5 phút rảnh, khôi phục được trong 6 giờ | [plans](https://neon.com/docs/introduction/plans), [pricing](https://neon.com/pricing) |
+| Render  | 512 MB RAM, ngủ sau 15 phút không có request, thức mất khoảng 1 phút, 750 giờ mỗi tháng                                           | [free](https://render.com/docs/free), [pricing](https://render.com/pricing)            |
+| Vercel  | Chỉ dùng cho mục đích cá nhân, phi thương mại. 100 GB băng thông mỗi tháng, log giữ 1 giờ                                         | [hobby](https://vercel.com/docs/plans/hobby), [terms](https://vercel.com/legal/terms)  |
+
+Không dùng dịch vụ "ping" để giữ API luôn thức: API thức thì job mỗi phút đánh thức database, và Neon sẽ hết giờ miễn phí trước cuối tháng.
+
+### 1. Đưa code lên GitHub
+
+Đẩy nhánh `main` lên GitHub. Mở tab **Actions** của repo. Đúng khi lần chạy CI mới nhất có dấu xanh.
+
+### 2. Tạo database trên Neon
+
+1. Vào <https://neon.com>, đăng ký bằng tài khoản GitHub.
+2. Tạo project: tên `courtbook`, Postgres **19** (giống máy bạn), region **AWS Asia Pacific (Singapore)**.
+3. Nếu có mục chỉnh **compute** (sức mạnh máy database), đặt tối đa 0,25 CU để tiết kiệm giờ miễn phí.
+
+### 3. Lấy hai chuỗi kết nối
+
+**Chuỗi kết nối** là địa chỉ database kèm tên và mật khẩu, dạng `postgresql://...`. Bấm **Connect**, rồi chép hai chuỗi vào một chỗ tạm ngoài repo:
+
+| Tên trong tài liệu này | Công tắc **Connection pooling** | Nhận ra bằng         | Dùng cho        |
+| ---------------------- | ------------------------------- | -------------------- | --------------- |
+| Chuỗi **pooled**       | Bật                             | Tên máy có `-pooler` | API khi chạy    |
+| Chuỗi **direct**       | Tắt                             | Không có `-pooler`   | Migration, seed |
+
+**Pooler** là bộ chia sẻ kết nối: nhiều request dùng chung ít kết nối. **Migration** là các file tạo và sửa bảng, cần kết nối thẳng.
+
+### 4. Deploy API lên Render
+
+1. Vào <https://render.com>, đăng ký bằng GitHub. Nếu bị đòi thẻ thì dừng lại và hỏi trước.
+2. Bấm **New > Blueprint** (Blueprint là việc tạo dịch vụ theo file `render.yaml`), bấm **Connect** ở repo CourtBook, nhánh `main`.
+3. Điền các biến Render hỏi:
+
+   | Biến           | Dán gì                                        |
+   | -------------- | --------------------------------------------- |
+   | `DATABASE_URL` | Chuỗi pooled                                  |
+   | `DIRECT_URL`   | Chuỗi direct                                  |
+   | `WEB_ORIGIN`   | Tạm: `https://chua-co.example` (sửa ở bước 7) |
+   | `API_URL`      | Tạm: `https://chua-co.example` (sửa ở bước 7) |
+
+4. Bấm **Deploy Blueprint**. Lần build đầu mất vài phút.
+
+Hai JWT secret (chuỗi bí mật để ký phiên đăng nhập) do Render tự sinh. Nếu tạo service bằng tay, sinh mỗi biến một giá trị khác nhau bằng lệnh sau, và điền các lệnh build, start theo `render.yaml`:
+
+```powershell
 node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
 ```
 
-API chỉ nhận giá trị mẫu khi `DATABASE_URL`, `WEB_ORIGIN` và `API_URL` đều trỏ về localhost và `NODE_ENV` khác `production`. Ngoài trường hợp đó nó dừng ngay khi khởi động. Nhờ vậy quên đặt `NODE_ENV` trên máy chủ vẫn an toàn. **Trước khi mở tunnel** để VNPay gọi vào máy của bạn, cũng phải đổi secret: lúc đó API ra Internet nhưng cấu hình vẫn trông như máy local.
+Không dùng hai secret trong `.env.example`: chúng công khai, API từ chối chúng khi không chạy ở máy cá nhân.
 
-## Khi deploy: đặt `TRUST_PROXY_HOPS`
+**Đúng khi:** log có `All migrations have been successfully applied` rồi `API listening`, service ở trạng thái **Live**. Chép địa chỉ của service (dạng `https://courtbook-api.onrender.com`), mở thêm `/api/v1/health` ở cuối. Đúng khi thấy `{"status":"ok","database":"up"}`.
 
-API đứng sau proxy nên địa chỉ kết nối tới nó là của proxy. IP khách nằm trong header `X-Forwarded-For`: mỗi proxy ghi thêm một mục vào **bên phải**, còn phần bên trái do khách tự gửi được. `TRUST_PROXY_HOPS` là số proxy được tin, tính từ bên phải. Mặc định `0` là không tin header này.
+**Lỗi hay gặp:** `DIRECT_URL is not set` là thiếu biến. `Invalid environment variables` nêu tên biến sai. `P1000` hoặc `P1001` là chuỗi kết nối sai, thường do chép thiếu. Sửa ở **Environment**, rồi **Manual Deploy**. Khi migration lỗi, bản mới không chạy, bản cũ vẫn chạy.
 
-Số đúng phụ thuộc nền tảng nên phải đo sau khi deploy:
+### 5. Tạo dữ liệu mẫu (làm trước khi mở web)
 
-1. Đặt `TRUST_PROXY_HOPS=1`, gọi một route có rate limit (ví dụ đăng nhập) qua web và xem header `X-RateLimit-Remaining`.
-2. Gọi từ hai mạng khác nhau (wifi và 4G). Nếu hai bên dùng chung bộ đếm thì số đang nhỏ quá, tăng thêm 1 và thử lại.
-3. Gọi lại kèm `X-Forwarded-For: 1.2.3.4` rồi đổi sang giá trị khác. Nếu bộ đếm quay về đầu thì số đang lớn quá, giảm đi 1.
+Phải seed trước để tài khoản admin có mật khẩu riêng của bạn. Chạy trên máy bạn, trong PowerShell tại thư mục gốc repo (đã `pnpm install`). `Read-Host` để giá trị không nằm trong lịch sử lệnh.
 
-Giới hạn còn lại: API có địa chỉ công khai (VNPay cần gọi IPN), nên người gọi thẳng vào API, bỏ qua web, đi qua ít proxy hơn và có thể tự ghi IP giả để né rate limit. Bộ đếm cũng nằm trong bộ nhớ: khởi động lại là mất, và không chia sẻ giữa nhiều bản chạy.
+```powershell
+$env:DATABASE_URL = Read-Host 'Dan chuoi direct'
+$env:SEED_REMOTE_HOST = Read-Host 'Ten may trong chuoi do (sau @, truoc /)'
+$env:SEED_ADMIN_PASSWORD = Read-Host 'Mat khau admin moi, it nhat 12 ky tu'
+pnpm db:seed
+Remove-Item Env:DATABASE_URL, Env:SEED_REMOTE_HOST, Env:SEED_ADMIN_PASSWORD
+```
+
+Chạy cả dòng cuối, kể cả khi seed lỗi, để các lệnh sau không trỏ vào database thật.
+
+**Đúng khi:** cuối lệnh có bảng doanh thu và ba dòng tài khoản. **Lỗi hay gặp:** lệnh từ chối vì `SEED_REMOTE_HOST` không đúng từng ký tự tên máy trong chuỗi (không kèm cổng).
+
+Mật khẩu của khách và chủ sân mẫu (`courtbook-demo`) vẫn công khai để người xem đăng nhập được. Vì vậy đừng nhập thông tin thật vào bản này.
+
+### 6. Deploy web lên Vercel
+
+1. Vào <https://vercel.com>, đăng ký bằng GitHub, chọn gói **Hobby**.
+2. **Add New > Project**, chọn **Import** ở repo CourtBook.
+3. **Root Directory**: chọn `apps/web`. Framework tự nhận là Next.js.
+4. **Environment Variables**: thêm `API_URL` = địa chỉ Render ở bước 4, **không** có `/` ở cuối.
+5. Bấm **Deploy**.
+6. Vào **Settings > Build and Deployment > Node.js Version**, chọn **24.x**, rồi **Deployments > Redeploy**.
+
+**Đúng khi:** build xong và có địa chỉ ở mục **Domains**, ví dụ `https://courtbook.vercel.app`. Dùng địa chỉ này, không dùng địa chỉ preview dài (đăng nhập sẽ bị 403).
+
+**Lỗi hay gặp:** `Set API_URL, without a trailing slash` là thiếu biến hoặc thừa `/`. Không tìm thấy `@courtbook/shared`: kiểm tra Root Directory là `apps/web` và tùy chọn cho phép dùng file ngoài Root Directory đang bật. Nếu log cài đặt báo lỗi phiên bản pnpm, thêm biến `ENABLE_EXPERIMENTAL_COREPACK` = `1` rồi deploy lại.
+
+`API_URL` được ghi cứng vào web lúc build. Đổi biến này thì phải **Redeploy**.
+
+### 7. Nối web và API
+
+Trên Render, mở **Environment**, sửa rồi lưu (Render tự deploy lại):
+
+| Biến         | Giá trị                                                    |
+| ------------ | ---------------------------------------------------------- |
+| `WEB_ORIGIN` | Địa chỉ web ở bước 6, ví dụ `https://courtbook.vercel.app` |
+| `API_URL`    | Địa chỉ Render của API                                     |
+
+**Đúng khi:** `<địa chỉ web>/api/v1/health` trả `{"status":"ok","database":"up"}`, và đăng nhập bằng `demo.khach1@example.test` được. **Lỗi 403** khi đăng nhập là `WEB_ORIGIN` không đúng địa chỉ đang mở.
+
+### 8. Đặt `TRUST_PROXY_HOPS`
+
+Request đi qua nhiều **proxy** (máy trung gian) trước khi tới API. Mỗi proxy ghi thêm một địa chỉ vào **bên phải** header `X-Forwarded-For`. `TRUST_PROXY_HOPS` là số mục API được tin, đếm từ bên phải. API cần số này để biết IP thật của khách, dùng cho giới hạn tần suất.
+
+1. Mở `<địa chỉ web>/api/v1/health/live`. Thấy `clientIp` (IP API đang hiểu là của bạn) và `forwardedFor` (cả danh sách).
+2. Mở <https://api64.ipify.org> để biết IP thật của bạn.
+3. Trong `forwardedFor`, đếm từ **phải** sang tới IP của bạn. Ví dụ `IP-của-bạn, A, B` thì số đó là 3.
+4. Trên Render, thêm biến `TRUST_PROXY_HOPS` bằng số vừa đếm, lưu, đợi deploy xong.
+5. Mở lại bước 1. **Đúng khi** `clientIp` là IP của bạn. Thử thêm trên điện thoại dùng 4G.
+
+Nếu đặt sai:
+
+- **Nhỏ quá** (kể cả mặc định `0`): API thấy IP của proxy, mọi khách dùng chung bộ đếm. Vài người đăng nhập sai là tất cả bị chặn (429).
+- **Lớn quá:** API lấy IP do người gọi tự viết, kẻ tấn công đổi số liên tục để né giới hạn khi dò mật khẩu.
+
+Giới hạn còn lại: API có địa chỉ công khai (VNPay cần gọi vào), nên người gọi thẳng vào địa chỉ Render đi qua ít proxy hơn và có thể tự ghi IP giả. Bộ đếm cũng nằm trong bộ nhớ, API ngủ hoặc khởi động lại là mất.
+
+### 9. Kiểm tra múi giờ
+
+Trong Neon, mở **SQL Editor** và chạy `SHOW timezone;`. Đúng khi thấy `GMT` hoặc `UTC`. API cũng tự đặt UTC cho mọi kết nối của nó.
+
+### 10. Đặt thử một sân
+
+1. Mở web, đăng nhập `demo.khach1@example.test` / `courtbook-demo`.
+2. Chọn một cơ sở, chọn ngày mai, chọn giờ **10:00 đến 11:00**, bấm **Giữ chỗ**.
+3. **Đúng khi** thấy "Đã giữ chỗ" với đồng hồ đếm 10 phút, đơn có trong **Đơn của tôi**. Chưa có thanh toán online.
+4. Trong SQL Editor: `SELECT code, start_at FROM bookings ORDER BY created_at DESC LIMIT 1;`. Đúng khi `start_at` là **03:00+00** (10:00 giờ Việt Nam).
+
+**Lần mở đầu tiên sau lúc rảnh** có thể hiện "Máy chủ đang khởi động hoặc gặp sự cố". API đang thức, đợi khoảng 1 phút rồi tải lại. Trước khi gửi link cho ai, hãy tự mở web để đánh thức.
+
+### Quay lại bản trước
+
+- **API:** Render, mục **Deploys**, bấm **Rollback** ở lần deploy tốt. Render tắt tự deploy sau đó: sửa lỗi xong thì bật lại trong **Settings**. Gói miễn phí chỉ giữ bản build cũ 7 ngày ([chi tiết](https://render.com/docs/rollbacks)).
+- **Web:** Vercel, **Instant Rollback** (gói Hobby chỉ về bản ngay trước). Sau đó phải **Promote** một bản mới thì tự deploy mới chạy lại ([chi tiết](https://vercel.com/docs/instant-rollback)).
+- **Database không quay lại theo code.** Migration đã chạy vẫn còn. Cần khôi phục dữ liệu thì dùng restore của Neon, trong vòng 6 giờ.
+
+Sau lần đầu: đẩy lên `main` thì Vercel tự deploy, Render deploy sau khi CI xanh.
 
 ## Lỗi hay gặp
 
@@ -190,7 +342,7 @@ Giới hạn còn lại: API có địa chỉ công khai (VNPay cần gọi IPN)
 | API dừng ngay với `Invalid environment variables`                    | Tạo `.env` ở thư mục gốc và điền đúng các biến được nêu tên            |
 | `pnpm db:up` báo cổng đã được dùng                                   | Đổi `POSTGRES_PORT` và cổng trong `DATABASE_URL`                       |
 | Gọi `POST` bị 403 `FORBIDDEN`                                        | Mở web đúng địa chỉ trong `WEB_ORIGIN` (không dùng `127.0.0.1`)        |
-| Health trả 503 `DATABASE_UNAVAILABLE`                                | Kiểm tra `docker compose ps`, chạy `pnpm db:up`                        |
+| Health trả 503 `DATABASE_UNAVAILABLE`                                | Ở máy: `docker compose ps`, `pnpm db:up`. Deploy: xem `DATABASE_URL`   |
 | `pnpm test` báo không tìm thấy container runtime                     | Bật Docker rồi chạy lại. Lần đầu cần tải image nên lâu hơn             |
 | `Cannot find module` tới `generated/prisma` hoặc `@courtbook/shared` | `pnpm db:generate && pnpm build:shared` (PowerShell 5: chạy từng lệnh) |
 | `pnpm db:seed` báo lỗi `users_email_key` hoặc `venues_slug_key`      | Có tài khoản hoặc cơ sở tự tạo trùng email, slug với dữ liệu mẫu       |

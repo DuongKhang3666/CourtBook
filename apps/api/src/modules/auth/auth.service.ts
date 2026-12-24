@@ -22,18 +22,21 @@ export class AuthService {
   ) {}
 
   /** Creates the account and signs in. */
-  async register({
-    password,
-    ...profile
-  }: RegisterRequest): Promise<{ user: User; tokens: SessionTokens }> {
+  async register(
+    { password, ...profile }: RegisterRequest,
+    previousRefreshToken: unknown,
+  ): Promise<{ user: User; tokens: SessionTokens }> {
     const user = await this.users.create({
       ...profile,
       passwordHash: await hashPassword(password),
     });
-    return { user, tokens: await this.sessions.start(user.id) };
+    return { user, tokens: await this.sessions.start(user.id, previousRefreshToken) };
   }
 
-  async login({ email, password }: LoginRequest): Promise<{ user: User; tokens: SessionTokens }> {
+  async login(
+    { email, password }: LoginRequest,
+    previousRefreshToken: unknown,
+  ): Promise<{ user: User; tokens: SessionTokens }> {
     const account = await this.users.findCredentials(email);
 
     // Also hash when the email is unknown. A faster answer would reveal which emails exist.
@@ -50,6 +53,7 @@ export class AuthService {
     // After the password check, so that only the owner of the account learns that it is locked
     if (!account.isActive) throw accountDisabled();
 
-    return { user: account.user, tokens: await this.sessions.start(account.user.id) };
+    const tokens = await this.sessions.start(account.user.id, previousRefreshToken);
+    return { user: account.user, tokens };
   }
 }

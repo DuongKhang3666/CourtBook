@@ -39,6 +39,7 @@ import { AuthService } from './auth.service';
 import { SessionsService } from './sessions.service';
 
 const SETS_COOKIES = 'Sets the access_token and refresh_token cookies';
+const STARTS_SESSION = `${SETS_COOKIES}. Ends the session this browser had before, if any`;
 
 // Limits are per IP address. Many people can share one (an office, a mobile network), so they
 // leave room for that while still making it slow to guess passwords.
@@ -54,7 +55,7 @@ export class AuthController {
   @Public()
   @RateLimit(10, 600)
   @ApiOperation({ summary: 'Create a CUSTOMER or OWNER account and sign in' })
-  @ApiCreatedResponse({ standardSchema: authResponseSchema, description: SETS_COOKIES })
+  @ApiCreatedResponse({ standardSchema: authResponseSchema, description: STARTS_SESSION })
   @ApiConflictResponse({ description: 'EMAIL_TAKEN' })
   @ApiTooManyRequestsResponse({ description: 'More than 10 requests in 10 minutes' })
   async register(
@@ -64,9 +65,10 @@ export class AuthController {
       pipes: [new ZodValidationPipe(registerRequestSchema)],
     })
     body: RegisterRequest,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AuthResponse> {
-    const { user, tokens } = await this.auth.register(body);
+    const { user, tokens } = await this.auth.register(body, readCookie(request, REFRESH_COOKIE));
     setAuthCookies(response, tokens);
     return { user };
   }
@@ -76,16 +78,17 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @RateLimit(10, 300)
   @ApiOperation({ summary: 'Sign in' })
-  @ApiOkResponse({ standardSchema: authResponseSchema, description: SETS_COOKIES })
+  @ApiOkResponse({ standardSchema: authResponseSchema, description: STARTS_SESSION })
   @ApiUnauthorizedResponse({ description: 'INVALID_CREDENTIALS, for an unknown email too' })
   @ApiForbiddenResponse({ description: 'ACCOUNT_DISABLED' })
   @ApiTooManyRequestsResponse({ description: 'More than 10 requests in 5 minutes' })
   async login(
     @Body({ schema: loginRequestSchema, pipes: [new ZodValidationPipe(loginRequestSchema)] })
     body: LoginRequest,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<AuthResponse> {
-    const { user, tokens } = await this.auth.login(body);
+    const { user, tokens } = await this.auth.login(body, readCookie(request, REFRESH_COOKIE));
     setAuthCookies(response, tokens);
     return { user };
   }

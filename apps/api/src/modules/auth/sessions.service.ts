@@ -33,13 +33,21 @@ export class SessionsService {
     private readonly tokens: TokensService,
   ) {}
 
-  async start(userId: string): Promise<SessionTokens> {
+  /**
+   * Starts a session and ends the one this browser had, if any. The new cookies overwrite the old
+   * ones, so nobody could log out of the old session any more, yet a copy of it would still work.
+   */
+  async start(userId: string, previousRefreshToken: unknown): Promise<SessionTokens> {
     const now = Date.now();
     // Expired tokens fail the signature check anyway, so their rows are only clutter
     await this.prisma.refreshToken.deleteMany({
       where: { userId, expiresAt: { lt: new Date(now) } },
     });
-    return this.issue(this.prisma, userId, randomUUID(), new Date(now + SESSION_MS));
+    const tokens = await this.issue(this.prisma, userId, randomUUID(), new Date(now + SESSION_MS));
+    // Last, so that a failure above leaves the old session alone. In its own transaction, so that
+    // it locks only the old user: locking two users at once could deadlock.
+    await this.end(previousRefreshToken);
+    return tokens;
   }
 
   async refresh(refreshToken: unknown): Promise<{ user: User; tokens: SessionTokens }> {

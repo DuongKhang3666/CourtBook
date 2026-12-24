@@ -17,6 +17,7 @@ import { useAvailability, useCreateBooking, useQuote } from '@/lib/booking/api';
 import { bookableDates } from '@/lib/booking/dates';
 import { cheapestPrice, serverNow, toCourtCells, type CourtCells } from '@/lib/booking/grid-slots';
 import { holdProblem, type HoldProblem } from '@/lib/booking/hold-problem';
+import { rememberSeenTotal } from '@/lib/booking/seen-total';
 import { noticeText, URL_PROBLEMS } from '@/lib/booking/messages';
 import {
   parseBookingSelection,
@@ -97,6 +98,18 @@ export function BookingPanel({
   const replaceUrl = (next: Partial<BookingSelection>) =>
     window.history.replaceState(null, '', venueHref(venue.slug, next));
 
+  /**
+   * The selection as it is now, for event handlers. A second press can come before the page has
+   * been drawn again, and `selection` is still the one of the last drawing. The URL is not: it
+   * changes at once.
+   */
+  function latestSelection() {
+    const params = Object.fromEntries(new URLSearchParams(window.location.search));
+    const now = parseBookingSelection(params, today, venue).selection;
+    const court = courts?.find((item) => item.id === now.courtId);
+    return court && now.date === date ? selectionFromLink(now, court.cells) : null;
+  }
+
   // A time from the URL that is over or taken (also while it was selected) is dropped and the
   // visitor is told. Old data may still say what was true before, so only fresh data decides, and
   // our own hold must not count as "taken".
@@ -161,13 +174,10 @@ export function BookingPanel({
 
   function pick(court: CourtCells, minute: number) {
     if (holding) return;
-    const result = nextSelection(
-      selection,
-      { courtId: court.id, startMinute: minute },
-      court.cells,
-    );
+    const current = latestSelection();
+    const result = nextSelection(current, { courtId: court.id, startMinute: minute }, court.cells);
     const text = result.notice ? noticeText(result.notice, result.selection) : '';
-    const changed = result.selection !== selection;
+    const changed = result.selection !== current;
     if (changed) forgetMessages();
     setNotice(text || null);
     if (changed && result.selection) select(result.selection, court, text);
@@ -179,8 +189,7 @@ export function BookingPanel({
     forgetMessages();
     setAnnouncement('Đã bỏ chọn.');
     replaceUrl({ date, courtId: link.courtId });
-    // The bar with the focused button goes away: back to the grid
-    document.querySelector<HTMLElement>('[data-slot-cell][tabindex="0"]')?.focus();
+    focusGrid(); // the bar with the focused button goes away
   }
 
   function pickDate(next: string) {
@@ -191,25 +200,46 @@ export function BookingPanel({
 
   const loginHref = authHref('/login', venueHref(venue.slug, { date, ...selection }));
   const request: CreateBookingRequest | null = selection ? { ...selection, date } : null;
-  const quote = useQuote(request);
+  const selectionCourt = courts?.find((court) => court.id === selection?.courtId);
+  const gridTotal =
+    selection && selectionCourt ? selectionPrice(selection, selectionCourt.cells) : null;
+  const quote = useQuote(request, gridTotal);
+
+  // The total the customer saw first for this time. A change is told from that number, and the
+  // checkout page learns the last one shown
+  const range = request && Object.values(request).join();
+  const [seen, setSeen] = useState<{ range: string; total: number } | null>(null);
+  if (range && gridTotal !== null && seen?.range !== range) setSeen({ range, total: gridTotal });
+  const shownTotal = quote.data?.totalAmount ?? gridTotal;
 
   function holdSelection() {
-    if (!request || holding) return;
-    if (!user) return router.push(loginHref);
+    const current = latestSelection();
+    if (!current || holding) return;
+    if (!user) return router.push(authHref('/login', venueHref(venue.slug, { date, ...current })));
+    const body = { ...current, date };
+    const court = courts!.find((item) => item.id === current.courtId)!;
+    // What the bar says, unless a press that is not drawn yet has moved the time
+    const total =
+      Object.values(body).join() === range ? shownTotal! : selectionPrice(current, court.cells);
     setProblem(null);
-    hold.mutate(request, {
-      onSuccess: (booking) => router.push(`/checkout/${booking.id}`),
+    hold.mutate(body, {
+      onSuccess(booking) {
+        rememberSeenTotal(booking.id, total);
+        router.push(`/checkout/${booking.id}`);
+      },
       onError(error) {
         const next = holdProblem(error as ApiError);
         setProblem(next);
-        if (next.dropSelection) replaceUrl({ date, courtId: request.courtId });
-        void availability.refetch();
+        if (next.dropSelection) {
+          replaceUrl({ date, courtId: body.courtId });
+          focusGrid(); // the button goes away with the selection
+        }
+        if (!next.mayBeHeld) void availability.refetch();
         if (next.reloadVenue) router.refresh();
       },
     });
   }
 
-  const selectionCourt = courts?.find((court) => court.id === selection?.courtId);
   const activeCourt =
     courts?.find((court) => court.id === tab) ?? courts?.find(hasFreeCell) ?? courts?.[0];
   const dates = bookableDates(today);
@@ -368,13 +398,14 @@ export function BookingPanel({
             selection && selectionCourt
               ? {
                   minutes: selection.endMinute - selection.startMinute,
-                  estimate: selectionPrice(selection, selectionCourt.cells),
+                  estimate: gridTotal!,
+                  previousTotal: seen?.total,
                   quote: quote.data,
                   quoteError: quote.error?.message,
                   onRetryQuote: () => void quote.refetch(),
-                  onShorter: stepTo(shrinkSelection(selection), selectionCourt),
+                  onShorter: stepTo(shrinkSelection, selectionCourt),
                   onLonger: stepTo(
-                    extendSelection(selection, selectionCourt.cells),
+                    (current) => extendSelection(current, selectionCourt.cells),
                     selectionCourt,
                   ),
                   onClear: clear,
@@ -393,14 +424,21 @@ export function BookingPanel({
     </div>
   );
 
-  function stepTo(next: Selection | null, court: CourtCells) {
-    if (!next || holding) return undefined;
+  /** A stepper button: disabled when the drawn selection has no such step. */
+  function stepTo(step: (current: Selection) => Selection | null, court: CourtCells) {
+    if (!selection || !step(selection) || holding) return undefined;
     return () => {
+      const current = latestSelection();
+      const next = current && step(current);
+      if (!next) return;
       forgetMessages();
       select(next, court);
     };
   }
 }
+
+const focusGrid = () =>
+  document.querySelector<HTMLElement>('[data-slot-cell][tabindex="0"]')?.focus();
 
 /** On a phone one court is shown at a time (spec 12.3). */
 function CourtTabs({

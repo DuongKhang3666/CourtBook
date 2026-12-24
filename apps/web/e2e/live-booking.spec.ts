@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { daysFromToday } from './booking-mocks';
+import { apiError, daysFromToday } from './booking-mocks';
 import { endHolds } from './database';
 import { accountButton, fillLogin, signUp, signUpAndForget } from './helpers';
 import { bar, cell, choice, holdButton, secondsLeft, test, type LiveCourt } from './live-booking';
@@ -229,6 +229,124 @@ test('the link to a booking shows nothing to another customer', async ({
     await expect(stranger.getByRole('main')).not.toContainText(court.name);
   }
   await stranger.context().close();
+});
+
+test('the amounts follow when the owner changes the prices while the page is open', async ({
+  page,
+  court,
+}) => {
+  await page.clock.install();
+  await page.goto(court.path(date, '&start=18:00&end=19:00'));
+  await expect(bar(page)).toContainText('Tổng tiền120.000đ');
+  await expect(bar(page)).not.toContainText('Giá vừa thay đổi');
+  await court.setPrices({ quiet: 80_000, peak: 300_000 });
+  await page.clock.fastForward(61_000);
+  await expect(cell(page, court, '18:00')).toHaveAccessibleName(/150\.000 đồng/);
+  await expect(bar(page)).toContainText('Tổng tiền300.000đ');
+  await expect(bar(page)).toContainText('Cọc trả online150.000đ');
+  await expect(bar(page)).toContainText('Giá vừa thay đổi: từ 120.000đ thành 300.000đ.');
+});
+
+test('a price changed just before the hold is said on the checkout page', async ({
+  page,
+  context,
+  court,
+}) => {
+  await signUp(context);
+  await page.goto(court.path(date, '&start=18:00&end=19:00'));
+  await expect(bar(page)).toContainText('Tổng tiền120.000đ');
+  await court.setPrices({ quiet: 80_000, peak: 300_000 });
+  await holdButton(page).click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Đã giữ chỗ');
+  const changed = page.getByText('Giá đã đổi trước khi giữ chỗ: tổng tiền từ 120.000đ thành');
+  await expect(changed).toContainText('thành 300.000đ.');
+  expect(page.url()).not.toContain('120000');
+  await page.reload();
+  await expect(changed).toBeVisible();
+});
+
+test('a hold refused because the hour is gone leaves the focus in the grid', async ({
+  browser,
+  court,
+}) => {
+  const [first, second] = await Promise.all([browser.newPage(), browser.newPage()]);
+  for (const page of [first, second]) {
+    await signUp(page.context());
+    await page.goto(court.path(date));
+    await pickHour(page, court, '18:00', '18:00–19:00');
+  }
+  await holdButton(first).click();
+  await expect(first.getByRole('heading', { level: 1 })).toHaveText('Đã giữ chỗ');
+
+  await holdButton(second).press('Enter');
+  await expect(bar(second).getByRole('alert')).toBeVisible();
+  await expect(cell(second, court, '18:00')).toHaveAccessibleName(/đang có người giữ/);
+  await expect(second.locator('[data-slot-cell]:focus')).toHaveCount(1);
+
+  await Promise.all([first.context().close(), second.context().close()]);
+});
+
+test('after "system busy" on a hold that did go through, pressing again gets that hold', async ({
+  page,
+  context,
+  court,
+}) => {
+  await signUp(context);
+  await page.goto(court.path(date, '&start=18:00&end=19:00'));
+  // The booking is saved, but the answer is what a lost database connection gives
+  await page.route(
+    '**/api/v1/bookings',
+    async (route) => {
+      expect((await route.fetch()).status()).toBe(201);
+      await apiError(route, 503, 'DATABASE_UNAVAILABLE', 'Hệ thống đang tạm gián đoạn.');
+    },
+    { times: 1 },
+  );
+
+  await holdButton(page).click();
+  const alert = bar(page).getByRole('alert');
+  await expect(alert).toContainText('Đợi vài giây rồi bấm Giữ chỗ lại');
+  await expect(alert).not.toContainText('Không nhận được phản hồi');
+  await holdButton(page).click();
+
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Đã giữ chỗ');
+  await myBookings(page).click();
+  await expect(page.getByRole('article')).toHaveCount(1);
+});
+
+test('presses that come faster than the page redraws all count', async ({ page, court }) => {
+  await page.goto(court.path(date, '&start=18:00&end=19:00'));
+  await expect(bar(page)).toContainText('Tổng tiền');
+
+  // Two presses in the same task: nothing is drawn between them
+  await bar(page)
+    .getByRole('button', { name: 'Thêm 30 phút' })
+    .evaluate((button: HTMLElement) => {
+      button.click();
+      button.click();
+    });
+  await expect(bar(page)).toContainText('18:00–20:00');
+  await bar(page)
+    .getByRole('button', { name: 'Bớt 30 phút' })
+    .evaluate((button: HTMLElement) => {
+      button.click();
+      button.click();
+    });
+  await expect(bar(page)).toContainText('18:00–19:00');
+
+  await bar(page).getByRole('button', { name: 'Bỏ chọn' }).click();
+  const [first, second] = await Promise.all(
+    ['08:00', '09:00'].map((time) => cell(page, court, time).elementHandle()),
+  );
+  await page.evaluate(
+    ([one, two]) => {
+      (one as HTMLElement).click();
+      (two as HTMLElement).click();
+    },
+    [first!, second!],
+  );
+  await expect(bar(page)).toContainText('08:00–09:30');
 });
 
 test.describe('with the keyboard only, on a screen 360px wide', () => {

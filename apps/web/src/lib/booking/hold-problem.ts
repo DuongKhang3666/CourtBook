@@ -10,6 +10,12 @@ export type HoldProblem = {
   dropSelection?: boolean;
   /** The venue itself changed (hours, courts): load the page again, not only the grid */
   reloadVenue?: boolean;
+  /**
+   * The slot may be held by this very request. Pressing again is safe (the API answers with the
+   * hold that exists), so the grid is not refreshed: it would show the hour as taken and remove
+   * the button.
+   */
+  mayBeHeld?: boolean;
 };
 
 export function holdProblem(error: ApiError): HoldProblem {
@@ -37,6 +43,15 @@ export function holdProblem(error: ApiError): HoldProblem {
       return { message: 'Tài khoản này không đặt sân được. Hãy dùng tài khoản khách đặt sân.' };
     case 'TOO_MANY_REQUESTS':
       return { message: 'Bạn thao tác quá nhanh. Đợi một chút rồi bấm Giữ chỗ lại.' };
+    // Two cases share this code: an overloaded server that saved nothing, and a database that was
+    // lost, perhaps right at the commit. The text has to be true for both
+    case 'DATABASE_UNAVAILABLE':
+      return {
+        message:
+          'Hệ thống đang bận nên chưa xác nhận được việc giữ chỗ. Đợi vài giây rồi bấm Giữ chỗ lại: nếu chỗ đã được giữ, bạn nhận lại đúng đơn đó, không bị giữ hai lần.',
+        link: 'MY_BOOKINGS',
+        mayBeHeld: true,
+      };
   }
   // No answer, or a broken one: the request may have arrived, so "it failed" could be a lie
   if (error.status === 0 || error.status >= 500 || error.code === 'INVALID_RESPONSE') {
@@ -44,6 +59,7 @@ export function holdProblem(error: ApiError): HoldProblem {
       message:
         'Không nhận được phản hồi nên chưa rõ chỗ đã được giữ hay chưa. Xem Đơn của tôi trước khi bấm Giữ chỗ lại.',
       link: 'MY_BOOKINGS',
+      mayBeHeld: true,
     };
   }
   return { message: error.message };

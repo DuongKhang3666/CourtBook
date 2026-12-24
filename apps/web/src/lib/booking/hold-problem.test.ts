@@ -33,15 +33,21 @@ it('keeps the time and leads on for the hold limit and an ended session', () => 
   expect(holdProblem(failure('TOO_MANY_REQUESTS', 429)).dropSelection).toBeUndefined();
 });
 
-it.each([
-  networkError(),
-  failure('INTERNAL_ERROR', 500),
-  failure('DATABASE_UNAVAILABLE', 503),
-  failure('INVALID_RESPONSE', 201),
-])('never claims the hold failed when that is unknown ($code)', (error) => {
-  const problem = holdProblem(error);
-  expect(problem.message).toContain('chưa rõ');
-  expect(problem.link).toBe('MY_BOOKINGS');
+it.each([networkError(), failure('INTERNAL_ERROR', 500), failure('INVALID_RESPONSE', 201)])(
+  'never claims the hold failed when that is unknown ($code)',
+  (error) => {
+    const problem = holdProblem(error);
+    expect(problem.message).toContain('chưa rõ');
+    expect(problem.link).toBe('MY_BOOKINGS');
+    expect(problem.dropSelection).toBeUndefined();
+  },
+);
+
+it('asks to press again when the system is busy, without saying whether the hold exists', () => {
+  const problem = holdProblem(failure('DATABASE_UNAVAILABLE', 503));
+  expect(problem.message).toContain('chưa xác nhận được');
+  expect(problem.message).toContain('bấm Giữ chỗ lại');
+  expect(problem.mayBeHeld).toBe(true);
   expect(problem.dropSelection).toBeUndefined();
 });
 

@@ -1,7 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { CreateBookingRequest } from '@courtbook/shared';
 import {
   apiError,
   daysFromToday,
+  instantOf,
+  json,
   mockAvailability,
   mockQuote,
   venueDetail,
@@ -232,6 +235,40 @@ test('an owner is told that the account cannot book', async ({ page }) => {
   await cell(page, 'Sân 1', '18:00').click();
   await expect(bar(page)).toContainText('Tài khoản chủ sân không đặt được sân.');
   await expect(holdButton(page)).toBeHidden();
+});
+
+test('a quote that keeps disagreeing with the grid is not asked for again and again', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const venue = await venueDetail(page, SLUG);
+  await mockAvailability(page, venue);
+  await mockQuote(page);
+  let asked = 0;
+  // The later route wins: the same quote for 1 hour that the grid prices differently
+  await page.route('**/api/v1/bookings/quote', (route) => {
+    asked += 1;
+    const body = route.request().postDataJSON() as CreateBookingRequest;
+    return json(route, 200, {
+      courtId: body.courtId,
+      startAt: instantOf(body.date, '18:00'),
+      endAt: instantOf(body.date, '19:00'),
+      totalAmount: 999_000,
+      depositAmount: 54_000,
+      payAtVenueAmount: 945_000,
+      slots: [],
+    });
+  });
+  await page.goto(`/venues/${SLUG}?date=${date}&court=${venue.courts[0]!.id}&start=18:00`);
+
+  await expect(bar(page)).toContainText(/Giá vừa thay đổi: từ [\d.]+đ thành 999\.000đ\./);
+  await page.waitForTimeout(1500);
+  expect(asked).toBe(1);
+  // While they disagree it is asked again at the pace of the grid, no faster
+  await page.clock.fastForward(61_000);
+  await expect.poll(() => asked).toBe(2);
+  await page.waitForTimeout(1000);
+  expect(asked).toBe(2);
 });
 
 test('the grid can fail and be asked again, keeping the chosen time on screen', async ({

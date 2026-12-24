@@ -34,10 +34,21 @@ export function useAvailability(venueId: string, date: string) {
   });
 }
 
-/** The official amounts of a time range. Only the API knows the deposit rule. */
-export function useQuote(request: CreateBookingRequest | null) {
+/**
+ * The official amounts of a time range. Only the API knows the deposit rule.
+ * `gridTotal` is what the cells of the grid add up to. It is part of the key, so new prices on the
+ * grid ask for a new quote, exactly once: there is nothing that could loop.
+ */
+export function useQuote(request: CreateBookingRequest | null, gridTotal: number | null) {
   return useQuery({
-    queryKey: ['quote', request?.courtId, request?.date, request?.startMinute, request?.endMinute],
+    queryKey: [
+      'quote',
+      request?.courtId,
+      request?.date,
+      request?.startMinute,
+      request?.endMinute,
+      gridTotal,
+    ],
     queryFn: ({ signal }) =>
       api.request('/bookings/quote', {
         method: 'POST',
@@ -46,6 +57,11 @@ export function useQuote(request: CreateBookingRequest | null) {
         signal,
       }),
     enabled: request !== null,
+    // An old quote must never be shown again for a price that came back
+    gcTime: 0,
+    // While quote and grid disagree one of them is old: ask again at the pace of the grid
+    refetchInterval: (query) =>
+      query.state.data && query.state.data.totalAmount !== gridTotal ? GRID_REFRESH_MS : false,
   });
 }
 

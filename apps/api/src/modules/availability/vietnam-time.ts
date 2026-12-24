@@ -11,11 +11,18 @@ export function instantOf(date: string, minute: number): Date {
   return new Date(Date.parse(`${date}T00:00:00${APP_UTC_OFFSET}`) + minute * MS_PER_MINUTE);
 }
 
-/** The date in Vietnam at this moment. At 18:00 UTC it is already the next day there. */
-export function vietnamDateOf(instant: Date): string {
+/** The clock on the wall in Vietnam, as YYYY-MM-DDTHH:mm:ss.sssZ. The Z is wrong, drop it. */
+function vietnamClockOf(instant: Date): string {
   const offset = instantOf('1970-01-01', 0).getTime();
-  return new Date(instant.getTime() - offset).toISOString().slice(0, 10);
+  return new Date(instant.getTime() - offset).toISOString();
 }
+
+/** The date in Vietnam at this moment. At 18:00 UTC it is already the next day there. */
+export const vietnamDateOf = (instant: Date) => vietnamClockOf(instant).slice(0, 10);
+
+/** Date and time in Vietnam as yyyyMMddHHmmss, the format VNPay uses. */
+export const vietnamTimestampOf = (instant: Date) =>
+  vietnamClockOf(instant).replace(/\D/g, '').slice(0, 14);
 
 /** Today and the next 14 days. */
 export function isBookableDate(date: string, now: Date): boolean {

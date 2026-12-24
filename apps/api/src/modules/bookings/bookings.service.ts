@@ -3,7 +3,9 @@ import {
   BookingStatus,
   HOLD_MINUTES,
   MAX_PENDING_BOOKINGS,
+  PaymentStatus,
   type Booking,
+  type CancelBookingRequest,
   type CreateBookingRequest,
   type MyBookingsQuery,
   type MyBookingsResponse,
@@ -19,8 +21,14 @@ import { instantOf } from '../availability/vietnam-time';
 import { priceRuleSelect } from '../courts/court.mapper';
 import { newBookingCode } from './booking-code';
 import { refused } from './booking-errors';
-import { isOnHold, isOverdue, priceBooking, tabFilter } from './booking-rules';
-import { bookingTransaction, lockCourt, lockUser } from './booking-transaction';
+import { cancellationAt, isOnHold, priceBooking, statusAt, tabFilter } from './booking-rules';
+import {
+  bookingTransaction,
+  expireOverdueHolds,
+  lockBooking,
+  lockCourt,
+  lockUser,
+} from './booking-transaction';
 import { bookingInclude, toBooking } from './booking.mapper';
 
 @Injectable()
@@ -91,13 +99,7 @@ export class BookingsService {
     const { totalAmount, depositAmount } = priceBooking(court, range, now);
     if (holds.length >= MAX_PENDING_BOOKINGS) throw refused('PENDING_LIMIT_REACHED');
 
-    // The database counts an unpaid hold as taken until its status changes. The job that does
-    // that may be late, so the holds in our way are cleared here.
-    await tx.booking.updateMany({
-      where: { ...overlapping, ...isOverdue(now) },
-      data: { status: BookingStatus.EXPIRED },
-    });
-
+    await expireOverdueHolds(tx, { courtId, startAt, endAt }, now);
     // Whether the slot is really free is decided here, by the constraint bookings_no_overlap
     const booking = await tx.booking.create({
       data: {
@@ -163,5 +165,52 @@ export class BookingsService {
       await this.prisma.booking.findFirst({ where: { id, userId }, include: bookingInclude }),
     );
     return toBooking(booking, now);
+  }
+
+  /** Cancels my own booking and decides what I get back (section 4 of the spec). */
+  cancel(userId: string, id: string, { reason }: CancelBookingRequest): Promise<Booking> {
+    return bookingTransaction(this.prisma, async (tx) => {
+      const { courtId } = foundOrThrow(
+        await tx.booking.findFirst({ where: { id, userId }, select: { courtId: true } }),
+      );
+      // The IPN takes the same locks. Whichever comes second sees what the first one did: a
+      // payment before the cancellation is refunded here, one after it by the IPN.
+      await lockCourt(tx, courtId);
+      await lockBooking(tx, id);
+      const now = new Date();
+      const booking = await tx.booking.findUniqueOrThrow({
+        where: { id },
+        include: bookingInclude,
+      });
+
+      const status = statusAt(booking, now);
+      // A double click. The refund was decided the first time and must not change.
+      if (status === BookingStatus.CANCELLED) return toBooking(booking, now);
+      if (status === BookingStatus.EXPIRED) throw refused('INVALID_STATUS');
+      // The same function has told the customer the amount before the button was pressed
+      const cancellation = cancellationAt(booking, booking.payments, now);
+      if (!cancellation) throw refused('BOOKING_STARTED');
+
+      // Nothing to give back: the payment stays SUCCESS, because the venue keeps the deposit
+      if (cancellation.refundAmount > 0) {
+        await tx.payment.updateMany({
+          where: { bookingId: id, status: PaymentStatus.SUCCESS },
+          data: {
+            status: PaymentStatus.REFUND_PENDING,
+            refundAmount: cancellation.refundAmount,
+          },
+        });
+      }
+      const cancelled = await tx.booking.update({
+        where: { id },
+        data: {
+          status: BookingStatus.CANCELLED,
+          cancelledAt: now,
+          cancelReason: reason || null,
+        },
+        include: bookingInclude,
+      });
+      return toBooking(cancelled, now);
+    });
   }
 }

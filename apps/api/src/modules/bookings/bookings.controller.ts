@@ -1,5 +1,6 @@
 import {
   bookingSchema,
+  cancelBookingRequestSchema,
   createBookingRequestSchema,
   idParamSchema,
   myBookingsQuerySchema,
@@ -7,6 +8,7 @@ import {
   quoteRequestSchema,
   quoteResponseSchema,
   type Booking,
+  type CancelBookingRequest,
   type CreateBookingRequest,
   type MyBookingsQuery,
   type MyBookingsResponse,
@@ -126,5 +128,38 @@ export class BookingsController {
     @Param(new ZodValidationPipe(idParamSchema)) { id }: { id: string },
   ): Promise<Booking> {
     return bookingSchema.parse(await this.bookings.detail(user.id, id));
+  }
+
+  @Post('bookings/:id/cancel')
+  @Roles('CUSTOMER')
+  @HttpCode(HttpStatus.OK)
+  @ApiCookieAuth()
+  @ApiOperation({
+    summary: 'Cancel my booking before it starts',
+    description:
+      'Part of the paid deposit goes back: 100% from 24 hours before the start, 50% from 6 ' +
+      'hours, otherwise nothing. The time of this request counts, and the answer has the final ' +
+      'refundAmount in payments. Cancelling again returns the same booking.',
+  })
+  @ApiParam({ name: 'id', description: 'Booking id' })
+  @ApiOkResponse({ standardSchema: bookingSchema })
+  @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: the reason is too long' })
+  @ApiUnauthorizedResponse({ description: 'UNAUTHORIZED: sign in first' })
+  @ApiForbiddenResponse({ description: 'Not a CUSTOMER' })
+  @ApiNotFoundResponse({ description: 'No such booking of mine' })
+  @ApiConflictResponse({
+    description: 'BOOKING_STARTED, or INVALID_STATUS when the hold has expired',
+  })
+  @ApiServiceUnavailableResponse({ description: 'DATABASE_UNAVAILABLE: overloaded, try again' })
+  async cancel(
+    @CurrentUser() user: User,
+    @Param(new ZodValidationPipe(idParamSchema)) { id }: { id: string },
+    @Body({
+      schema: cancelBookingRequestSchema,
+      pipes: [new ZodValidationPipe(cancelBookingRequestSchema)],
+    })
+    body: CancelBookingRequest,
+  ): Promise<Booking> {
+    return bookingSchema.parse(await this.bookings.cancel(user.id, id, body));
   }
 }

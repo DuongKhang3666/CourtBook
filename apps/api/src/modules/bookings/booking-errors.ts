@@ -13,7 +13,7 @@ export const refused = (code: BusinessErrorCode) =>
 export const tooBusy = () =>
   new AppException(
     'DATABASE_UNAVAILABLE',
-    'Hệ thống đang quá tải nên chưa giữ được chỗ. Vui lòng thử lại sau ít giây.',
+    'Hệ thống đang quá tải nên chưa xử lý được yêu cầu. Vui lòng thử lại sau ít giây.',
     HttpStatus.SERVICE_UNAVAILABLE,
   );
 

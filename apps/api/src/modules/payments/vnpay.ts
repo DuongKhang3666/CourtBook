@@ -1,0 +1,78 @@
+import type { VnpayCallback } from '@courtbook/shared';
+import { HttpStatus, Logger } from '@nestjs/common';
+import type { Env } from '../../common/config/env';
+import { AppException } from '../../common/errors/app.exception';
+import { vietnamTimestampOf } from '../availability/vietnam-time';
+import { signatureOf } from './vnpay-signature';
+
+const logger = new Logger('VNPay');
+
+export type VnpayConfig = {
+  tmnCode: string;
+  hashSecret: string;
+  payUrl: string;
+  returnUrl: string;
+};
+
+/** The app also runs without a VNPay account. Only paying answers 503 then. */
+export function vnpayConfigOf(env: Env): VnpayConfig {
+  const { VNP_TMN_CODE, VNP_HASH_SECRET, VNP_PAY_URL, VNP_RETURN_URL } = env;
+  if (!VNP_TMN_CODE || !VNP_HASH_SECRET || !VNP_PAY_URL || !VNP_RETURN_URL) {
+    const names = ['VNP_TMN_CODE', 'VNP_HASH_SECRET', 'VNP_PAY_URL', 'VNP_RETURN_URL'] as const;
+    logger.error(`Not configured, missing: ${names.filter((name) => !env[name]).join(', ')}`);
+    throw new AppException(
+      'INTERNAL_ERROR',
+      'Thanh toán online đang tạm ngưng. Vui lòng thử lại sau.',
+      HttpStatus.SERVICE_UNAVAILABLE,
+    );
+  }
+  return {
+    tmnCode: VNP_TMN_CODE,
+    hashSecret: VNP_HASH_SECRET,
+    payUrl: VNP_PAY_URL,
+    returnUrl: VNP_RETURN_URL,
+  };
+}
+
+type PaymentRequest = {
+  txnRef: string;
+  /** In dong. */
+  amount: number;
+  /** Letters, digits and spaces only: VNPay allows no accents or special characters. */
+  orderInfo: string;
+  ipAddress: string;
+  createdAt: Date;
+  expiresAt: Date;
+};
+
+/** The VNPay page where the customer pays. Do not log it: it contains a valid signature. */
+export function paymentUrlOf(config: VnpayConfig, request: PaymentRequest): string {
+  const params = new URLSearchParams({
+    vnp_Version: '2.1.0',
+    vnp_Command: 'pay',
+    vnp_TmnCode: config.tmnCode,
+    // VNPay counts in hundredths of a dong
+    vnp_Amount: String(request.amount * 100),
+    vnp_CurrCode: 'VND',
+    vnp_TxnRef: request.txnRef,
+    vnp_OrderInfo: request.orderInfo,
+    vnp_OrderType: 'other',
+    vnp_Locale: 'vn',
+    vnp_ReturnUrl: config.returnUrl,
+    vnp_IpAddr: vnpayAddressOf(request.ipAddress),
+    vnp_CreateDate: vietnamTimestampOf(request.createdAt),
+    vnp_ExpireDate: vietnamTimestampOf(request.expiresAt),
+  });
+  params.set('vnp_SecureHash', signatureOf(params, config.hashSecret));
+  return `${config.payUrl}?${params}`;
+}
+
+/** VNPay wants 7 to 45 characters, and `::1` (this same computer) has only 3. */
+function vnpayAddressOf(ipAddress: string): string {
+  const address = ipAddress.replace(/^::ffff:/, ''); // an IPv4 address written as IPv6
+  return address.length < 7 ? '127.0.0.1' : address;
+}
+
+/** Both codes must be 00. One of them alone also occurs when the money did not arrive. */
+export const isPaid = (callback: VnpayCallback) =>
+  callback.vnp_ResponseCode === '00' && callback.vnp_TransactionStatus === '00';

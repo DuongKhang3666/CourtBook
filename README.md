@@ -44,7 +44,13 @@ Các lệnh dùng được trên PowerShell, macOS và Linux. Chạy tại thư 
    pnpm db:deploy
    ```
 
-5. Chạy API và web.
+5. Tạo dữ liệu mẫu: tài khoản, cơ sở, bảng giá và đơn đặt sân. Xem [Dữ liệu mẫu](#dữ-liệu-mẫu).
+
+   ```sh
+   pnpm db:seed
+   ```
+
+6. Chạy API và web.
 
    ```sh
    pnpm dev
@@ -60,6 +66,35 @@ Mở thử:
 Health trả `{"status":"ok","database":"up"}` khi mọi thứ hoạt động.
 
 Dừng: `Ctrl+C` cho app, `pnpm db:down` cho database (dữ liệu vẫn còn). Xóa luôn dữ liệu: `docker compose down -v`.
+
+## Dữ liệu mẫu
+
+Toàn bộ là hư cấu. Đăng nhập bằng một trong các tài khoản sau:
+
+| Vai trò  | Email                                                     | Mật khẩu          |
+| -------- | --------------------------------------------------------- | ----------------- |
+| Khách    | `demo.khach1@example.test` tới `demo.khach5@example.test` | `courtbook-demo`  |
+| Chủ sân  | `demo.chusan1@example.test`, `demo.chusan2@example.test`  | `courtbook-demo`  |
+| Quản trị | `demo.admin@example.test`                                 | `courtbook-admin` |
+
+Mật khẩu quản trị ở trên chỉ dùng cho database trên máy bạn. Bản deploy dùng mật khẩu riêng. Trước khi mở tunnel ra Internet, đặt `SEED_ADMIN_PASSWORD` rồi seed lại, vì mật khẩu này ai cũng đọc được.
+
+- Đơn trải từ 30 ngày trước tới 7 ngày sau hôm nay. Chạy lại `pnpm db:seed` vào ngày khác để làm mới. Chạy lại trong cùng ngày cho cùng dữ liệu, trừ hai đơn đang chờ thanh toán: chúng luôn được giữ thêm 8 phút tính từ lúc chạy.
+- Lệnh chỉ xóa và tạo lại dữ liệu mẫu (id bắt đầu bằng `de300000`). Tài khoản, cơ sở và đơn bạn tự tạo vẫn còn, kể cả đơn đặt trên sân mẫu: đơn mẫu nào trùng giờ với đơn của bạn thì bị bỏ ra.
+- Thay đổi bạn làm trên chính dữ liệu mẫu (tên cơ sở, bảng giá, hủy đơn mẫu) trở về ban đầu.
+- Cuối lệnh có bảng doanh thu, số đơn và tỷ lệ lấp đầy 30 ngày qua, tính độc lập với API để đối chiếu với dashboard.
+
+### Seed cho bản deploy
+
+Lệnh từ chối mọi database không nằm trên máy này. Muốn chạy thì đặt ba biến sau **chỉ trong cửa sổ terminal đang dùng**, không ghi vào `.env`:
+
+| Biến                  | Giá trị                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `DATABASE_URL`        | Chuỗi kết nối của database deploy                                        |
+| `SEED_REMOTE_HOST`    | Đúng tên máy chủ trong chuỗi đó, ví dụ `db.example.com` (không kèm cổng) |
+| `SEED_ADMIN_PASSWORD` | Mật khẩu quản trị, ít nhất 12 ký tự, giữ bí mật                          |
+
+Mật khẩu của khách và chủ sân mẫu vẫn công khai ở bản deploy, để người xem đăng nhập được.
 
 ## Cổng
 
@@ -83,6 +118,7 @@ PostgreSQL dùng 5433 để tránh đụng bản cài sẵn ở cổng 5432.
 | `pnpm build`       | Build production                                     |
 | `pnpm db:migrate`  | Tạo và áp dụng migration mới khi phát triển          |
 | `pnpm db:deploy`   | Áp dụng các migration đã có                          |
+| `pnpm db:seed`     | Tạo hoặc làm mới dữ liệu mẫu                         |
 | `pnpm db:generate` | Sinh lại Prisma Client sau khi sửa schema            |
 | `pnpm db:studio`   | Mở Prisma Studio để xem dữ liệu                      |
 
@@ -96,7 +132,7 @@ Next.js chốt rewrite `/api/*` lúc build, nên `API_URL` phải đúng **trư�
 ```text
 apps/
   api/                 NestJS
-    prisma/            schema, migration và test cho database
+    prisma/            schema, migration, dữ liệu mẫu (seed/) và test cho database
     src/common/        env, lỗi chung, HTTP (requestId, Origin, rate limit), lịch chạy, Prisma, health
     src/modules/       mỗi nghiệp vụ một module (hiện còn rỗng)
     test/              test và helper Testcontainers
@@ -157,5 +193,6 @@ Giới hạn còn lại: API có địa chỉ công khai (VNPay cần gọi IPN)
 | Health trả 503 `DATABASE_UNAVAILABLE`                                | Kiểm tra `docker compose ps`, chạy `pnpm db:up`                        |
 | `pnpm test` báo không tìm thấy container runtime                     | Bật Docker rồi chạy lại. Lần đầu cần tải image nên lâu hơn             |
 | `Cannot find module` tới `generated/prisma` hoặc `@courtbook/shared` | `pnpm db:generate && pnpm build:shared` (PowerShell 5: chạy từng lệnh) |
+| `pnpm db:seed` báo lỗi `users_email_key` hoặc `venues_slug_key`      | Có tài khoản hoặc cơ sở tự tạo trùng email, slug với dữ liệu mẫu       |
 | Cảnh báo `Unsupported engine` khi cài                                | Nâng Node lên 24.15 trở lên                                            |
 | Build web lỗi khi tải font                                           | Cần mạng: `next/font` tải Archivo từ Google Fonts lúc build            |

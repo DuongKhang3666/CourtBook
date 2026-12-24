@@ -196,7 +196,7 @@ describe('rate limit', () => {
   it.each([
     ['login', 10],
     ['register', 10],
-    ['refresh', 30],
+    ['refresh', 300],
   ])('answers 429 to %s after %i requests', async (path, limit) => {
     for (let attempt = 0; attempt < limit; attempt++) {
       expect((await post(limited, path).send({})).status).not.toBe(429);

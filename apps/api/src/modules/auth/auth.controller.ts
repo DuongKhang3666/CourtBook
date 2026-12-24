@@ -93,7 +93,9 @@ export class AuthController {
   @Post('refresh')
   @Public() // the access token has usually expired by now
   @HttpCode(HttpStatus.OK)
-  @RateLimit(30, 60)
+  // Much wider than login: the web app calls this on every page load of a visitor who is not signed
+  // in, and signed tokens cannot be guessed. It only stops floods.
+  @RateLimit(300, 60)
   @ApiOperation({
     summary: 'Exchange the refresh_token cookie for new tokens',
     description:
@@ -104,7 +106,7 @@ export class AuthController {
   @ApiOkResponse({ standardSchema: authResponseSchema, description: SETS_COOKIES })
   @ApiUnauthorizedResponse({ description: 'UNAUTHORIZED: sign in again' })
   @ApiForbiddenResponse({ description: 'ACCOUNT_DISABLED' })
-  @ApiTooManyRequestsResponse({ description: 'More than 30 requests in 1 minute' })
+  @ApiTooManyRequestsResponse({ description: 'More than 300 requests in 1 minute' })
   async refresh(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,

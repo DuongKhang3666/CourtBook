@@ -30,7 +30,7 @@
 - Đăng ký, đăng nhập, đăng xuất, phân quyền
 - Tìm cơ sở theo tên, quận/huyện, môn, ngày
 - Xem lưới giờ trống theo ngày của từng sân
-- Đặt sân, giữ chỗ 10 phút, thanh toán VNPay sandbox
+- Đặt sân, giữ chỗ 10 phút, trả tiền cọc qua VNPay sandbox, phần còn lại trả tại sân
 - Xem và hủy đơn, tính tiền hoàn theo chính sách
 - Chủ sân: CRUD cơ sở/sân/bảng giá, xem lịch, tạo đơn tại quầy, khóa giờ bảo trì
 - Dashboard chủ sân: doanh thu, số đơn, tỷ lệ lấp đầy
@@ -93,10 +93,17 @@ courtbook/
 - Tiền là **số nguyên VND**, không dùng số thực.
 - Giá/giờ phụ thuộc sân, loại ngày (`WEEKDAY`/`WEEKEND`) và khung giờ.
 - Tính theo từng ô 30 phút rồi cộng lại. Ví dụ 16:30–18:00 với giá 80.000đ/giờ trước 17:00 và 120.000đ/giờ từ 17:00: 40.000 + 60.000 + 60.000 = **160.000đ**.
-- Giá mỗi giờ phải là số chẵn, để nửa giờ vẫn là số nguyên.
+- Giá mỗi giờ phải lớn hơn 0 và là số chẵn, để nửa giờ vẫn là số nguyên.
 - Các rule của một sân không được chồng nhau. Ô không có giá thì không đặt được.
 - Backend tự tính giá. Không tin số tiền do frontend gửi.
-- Lưu tổng tiền vào đơn lúc đặt. Đổi bảng giá không ảnh hưởng đơn cũ.
+- Lưu tổng tiền và tiền cọc vào đơn lúc đặt. Đổi bảng giá không ảnh hưởng đơn cũ.
+
+### Tiền cọc
+- Đơn `ONLINE` chỉ trả tiền cọc qua VNPay. Phần còn lại khách trả tại sân. Bản đầu không có lựa chọn trả đủ online.
+- Tỷ lệ cọc theo giá trung bình mỗi giờ của đơn (tổng tiền / số giờ): dưới 150.000đ cọc **30%**, từ 150.000đ cọc **50%**.
+- Làm tròn **lên** bội số 1.000đ và không vượt tổng tiền. Ví dụ đơn 160.000đ cho 1,5 giờ (khoảng 106.667đ/giờ) cọc 30% là 48.000đ, còn 112.000đ trả tại sân.
+- Backend tự tính cọc, không tin số tiền do frontend gửi. So ngưỡng bằng số nguyên, không dùng số thực.
+- Đơn `WALK_IN` và `BLOCK` không có cọc (0đ).
 
 ### Giữ chỗ
 - Đơn online mới có trạng thái `PENDING_PAYMENT`, giữ chỗ 10 phút.
@@ -111,6 +118,9 @@ courtbook/
 | Từ 6 đến dưới 24 giờ | 50% |
 | Dưới 6 giờ hoặc không đến | 0% |
 | Chủ sân hủy | 100% |
+
+- Tỷ lệ hoàn tính trên **tiền cọc khách đã trả**, không tính trên tổng tiền đơn.
+- Khách chỉ hủy được trước giờ bắt đầu. Đã đến giờ chơi thì không hủy được; khách vắng mặt thì chủ sân đánh dấu `NO_SHOW` và giữ tiền cọc.
 
 Bản đầu không gọi API hoàn tiền: hệ thống ghi `REFUND_PENDING`, admin xử lý rồi đánh dấu `REFUNDED`.
 
@@ -139,7 +149,7 @@ EXPIRED ─ tiền về muộn và giờ còn trống ─> CONFIRMED
 | `venue_images` | id, venue_id, url, sort_order |
 | `courts` | id, venue_id, name, sport, is_active |
 | `price_rules` | id, court_id, day_type, start_minute, end_minute, price_per_hour |
-| `bookings` | xem SQL bên dưới; thêm code (unique), customer_name, customer_phone, note, cancelled_at, cancel_reason, created_by, created_at, updated_at |
+| `bookings` | xem SQL bên dưới; thêm code (unique), deposit_amount, customer_name, customer_phone, note, cancelled_at, cancel_reason, created_by, created_at, updated_at |
 | `payments` | id, booking_id, txn_ref (unique), amount, status, provider_txn_no, response_code, refund_amount, paid_at, refunded_at |
 | `payment_events` | id, payment_id (nullable), raw_payload (jsonb), signature_valid, result_code, received_at |
 | `reviews` (làm sau) | id, booking_id (unique), user_id, venue_id, rating 1–5, comment |
@@ -154,6 +164,7 @@ EXPIRED ─ tiền về muộn và giờ còn trống ─> CONFIRMED
 - `open_minute`, `start_minute`... là số phút tính từ 00:00 (0–1440). Ví dụ 17:00 là 1020.
 - Một đơn có thể có nhiều `payments` do khách thử lại. Mỗi lần thử dùng `txn_ref` mới.
 - Sân đã có đơn thì tắt bằng `is_active = false`, không xóa.
+- `deposit_amount` là số nguyên, từ 0 đến `total_amount`. Đơn `ONLINE` có cọc lớn hơn 0, các nguồn khác bằng 0. `payments.amount` của mỗi lần thử bằng `deposit_amount` của đơn.
 
 ### SQL lõi: chống trùng lịch
 
@@ -199,7 +210,7 @@ CREATE TABLE bookings (
 
 ### 6.1. Tạo đơn
 1. Kiểm tra đầu vào, sân đang hoạt động, giờ mở cửa và giới hạn đơn chờ.
-2. Tính giá ở backend.
+2. Tính giá và tiền cọc ở backend.
 3. Mở transaction:
    - Chuyển đơn `PENDING_PAYMENT` đã quá hạn và chồng giờ này sang `EXPIRED`.
    - `INSERT` đơn mới với `hold_expires_at = now() + 10 phút`.
@@ -215,7 +226,7 @@ Người dùng tự đăng ký tài khoản sandbox tại <https://sandbox.vnpay
 Tài liệu: <https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html>. Đọc lại trước khi code.
 
 **Tạo URL thanh toán:**
-- `vnp_Amount` = số tiền × 100.
+- `vnp_Amount` = tiền cọc × 100.
 - `vnp_CreateDate`, `vnp_ExpireDate` dạng `yyyyMMddHHmmss`, GMT+7. Đặt hạn bằng `hold_expires_at`.
 - `vnp_TxnRef` là mã duy nhất cho mỗi lần thử.
 - `vnp_OrderInfo` không dấu, không ký tự đặc biệt.
@@ -238,7 +249,7 @@ Tài liệu: <https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html>. �
 |---|---|
 | `PENDING_PAYMENT` | Đơn thành `CONFIRMED`, payment thành `SUCCESS` |
 | `EXPIRED`, chưa đến giờ chơi | Thử chuyển lại `CONFIRMED` trong savepoint. Gặp `23P01` thì payment thành `REFUND_PENDING` |
-| `EXPIRED` và đã qua giờ, `CANCELLED`, hoặc đơn đã trả bằng giao dịch khác | Payment thành `REFUND_PENDING`, hoàn 100% |
+| `EXPIRED` và đã qua giờ, `CANCELLED`, hoặc đơn đã trả bằng giao dịch khác | Payment thành `REFUND_PENDING`, hoàn 100% số đã trả |
 
 8. Commit xong mới trả `00`. Lỗi ngoài dự kiến thì rollback và trả `99`.
 
@@ -295,7 +306,7 @@ API công khai về giờ trống chỉ trả trạng thái ô, không lộ tên
 - `/`: tìm theo khu vực, môn, ngày
 - `/venues`: danh sách, bộ lọc, phân trang
 - `/venues/[slug]`: thông tin và lưới giờ trống
-- `/checkout/[bookingId]`: tóm tắt, đếm ngược, nút thanh toán
+- `/checkout/[bookingId]`: tóm tắt, tiền cọc, đếm ngược, nút thanh toán
 - `/payment/result`: hỏi lại trạng thái đơn từ API cho đến khi IPN được xử lý
 - `/me/bookings`: sắp tới, đã chơi, đã hủy
 
@@ -316,7 +327,8 @@ API công khai về giờ trống chỉ trả trạng thái ô, không lộ tên
 Mọi trang có đủ trạng thái đang tải, rỗng và lỗi.
 
 **Công thức dashboard:**
-- Doanh thu = tổng tiền đơn `CONFIRMED`, `COMPLETED`, `NO_SHOW` + phần giữ lại từ đơn đã hủy. Lọc theo ngày chơi.
+- Doanh thu = tổng tiền đơn `CONFIRMED` và `COMPLETED` + tiền cọc giữ lại từ đơn `NO_SHOW` và đơn đã hủy. Lọc theo ngày chơi. Đơn `CONFIRMED`, `COMPLETED` được coi là thu đủ, gồm cả phần trả tại sân.
+- Số đơn = đơn `ONLINE` và `WALK_IN` ở `CONFIRMED`, `COMPLETED`, `NO_SHOW`. Không đếm đơn hủy, hết hạn và `BLOCK`.
 - Tỷ lệ lấp đầy = giờ đã đặt (`ONLINE` + `WALK_IN`) / (giờ mở cửa − giờ `BLOCK`).
 
 ---
@@ -341,7 +353,8 @@ Mọi trang có đủ trạng thái đang tải, rỗng và lỗi.
 
 **Unit**
 - Tính giá qua nhiều khung giờ, ngày thường/cuối tuần
-- Mức hoàn tiền tại đúng mốc 24 giờ và 6 giờ
+- Tiền cọc tại đúng ngưỡng 150.000đ/giờ, làm tròn lên 1.000đ, đơn qua nhiều khung giá
+- Mức hoàn tiền tại đúng mốc 24 giờ và 6 giờ, tính trên tiền cọc
 - Chuyển trạng thái hợp lệ và không hợp lệ
 - Tạo và kiểm tra chữ ký VNPay
 
@@ -521,7 +534,7 @@ Tìm sân ─> Chi tiết và lưới giờ ─> Giữ chỗ ─> Thanh toán VN
 
 **Card cơ sở:** ảnh, tên, quận/huyện, môn, giá từ, và tối đa 3 giờ trống gần nhất. Chạm vào giờ sẽ mở thẳng lưới ở giờ đó.
 
-**Checkout:** một cột gồm thông tin đơn, chính sách hủy viết bằng ngày giờ cụ thể ("Hủy trước 18:00 T4 23/12 được hoàn 100%"), tổng tiền, đồng hồ và nút "Thanh toán 180.000đ". Có dòng ghi rõ đây là môi trường thử nghiệm, không trừ tiền thật.
+**Checkout:** một cột gồm thông tin đơn, chính sách hủy viết bằng ngày giờ cụ thể ("Hủy trước 18:00 T4 23/12 được hoàn 100%"), tổng tiền, tiền cọc trả ngay, phần còn lại trả tại sân, đồng hồ và nút "Thanh toán cọc 54.000đ". Có dòng ghi rõ đây là môi trường thử nghiệm, không trừ tiền thật.
 
 **Đồng hồ giữ chỗ:**
 - Tính từ `hold_expires_at` và giờ server, không tin đồng hồ máy khách.
@@ -539,7 +552,7 @@ Tìm sân ─> Chi tiết và lưới giờ ─> Giữ chỗ ─> Thanh toán VN
 | `EXPIRED` | "Đã hết thời gian giữ chỗ." | Chọn giờ khác |
 | `REFUND_PENDING` | "Tiền đến sau khi hết giờ giữ và sân đã có người đặt. Bạn sẽ được hoàn 100%." | Xem đơn |
 
-**Hủy đơn:** hộp thoại ghi rõ số tiền được hoàn trước khi xác nhận. Hai nút là "Hủy đơn, nhận lại 90.000đ" và "Giữ đơn", không dùng "OK/Cancel".
+**Hủy đơn:** hộp thoại ghi rõ số tiền được hoàn trước khi xác nhận. Hai nút là "Hủy đơn, nhận lại 27.000đ" và "Giữ đơn", không dùng "OK/Cancel".
 
 ### 12.5. Chủ sân và admin
 
@@ -557,7 +570,7 @@ Tìm sân ─> Chi tiết và lưới giờ ─> Giữ chỗ ─> Thanh toán VN
 
 **Bảng giá:** hiển thị thành dải thời gian trong ngày cho từng loại ngày. Khoảng chưa có giá phải hiện rõ là "Chưa có giá, khách không đặt được".
 
-**Admin:** dùng bảng đơn giản, lọc theo trạng thái. Từ chối cơ sở bắt buộc nhập lý do.
+**Admin:** dùng bảng đơn giản, lọc theo trạng thái. Từ chối cơ sở bắt buộc nhập lý do. Chủ sân sửa thông tin cơ sở bị từ chối thì cơ sở tự về `PENDING_APPROVAL`.
 
 ### 12.6. Component
 

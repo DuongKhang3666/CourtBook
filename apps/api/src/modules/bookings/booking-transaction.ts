@@ -1,3 +1,4 @@
+import { BookingStatus } from '@courtbook/shared';
 import { Logger } from '@nestjs/common';
 import type { PrismaService } from '../../common/prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
@@ -9,6 +10,7 @@ import {
   tooBusy,
   UNIQUE_VIOLATION,
 } from './booking-errors';
+import { isOverdue } from './booking-rules';
 
 const logger = new Logger('BookingTransaction');
 
@@ -56,8 +58,8 @@ export async function bookingTransaction<T>(
 }
 
 // Row locks, held until the transaction ends. Every flow takes them in the same order: users,
-// then courts. If one flow locked a court first and another a user first, each could wait for the
-// other forever (a deadlock).
+// courts, payments, bookings, and leaves out what it does not need. If one flow locked a court
+// first and another a booking first, each could wait for the other forever (a deadlock).
 //
 // NO KEY UPDATE is enough to make these flows wait for each other, and unlike FOR UPDATE it does
 // not block inserts that only refer to the row through a foreign key.
@@ -69,3 +71,25 @@ export const lockUser = (tx: Prisma.TransactionClient, userId: string) =>
 /** Makes bookings and price changes of one court run one after another. */
 export const lockCourt = (tx: Prisma.TransactionClient, courtId: string) =>
   tx.$queryRaw`SELECT id FROM courts WHERE id = ${courtId}::uuid FOR NO KEY UPDATE`;
+
+/** Makes two calls of VNPay about the same payment run one after another. */
+export const lockPayment = (tx: Prisma.TransactionClient, paymentId: string) =>
+  tx.$queryRaw`SELECT id FROM payments WHERE id = ${paymentId}::uuid FOR UPDATE`;
+
+/** Keeps the status of a booking as it is until this transaction ends. */
+export const lockBooking = (tx: Prisma.TransactionClient, bookingId: string) =>
+  tx.$queryRaw`SELECT id FROM bookings WHERE id = ${bookingId}::uuid FOR NO KEY UPDATE`;
+
+/**
+ * The database counts an unpaid hold as taken until its status changes. The job that does that
+ * may be late, so a flow that needs the slot clears it here first. Lock the court before this.
+ */
+export const expireOverdueHolds = (
+  tx: Prisma.TransactionClient,
+  { courtId, startAt, endAt }: { courtId: string; startAt: Date; endAt: Date },
+  now: Date,
+) =>
+  tx.booking.updateMany({
+    where: { courtId, startAt: { lt: endAt }, endAt: { gt: startAt }, ...isOverdue(now) },
+    data: { status: BookingStatus.EXPIRED },
+  });

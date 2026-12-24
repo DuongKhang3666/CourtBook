@@ -19,8 +19,8 @@ import { instantOf } from '../availability/vietnam-time';
 import { priceRuleSelect } from '../courts/court.mapper';
 import { newBookingCode } from './booking-code';
 import { refused } from './booking-errors';
-import { isOnHold, isOverdue, priceBooking, tabFilter } from './booking-rules';
-import { bookingTransaction, lockCourt, lockUser } from './booking-transaction';
+import { isOnHold, priceBooking, tabFilter } from './booking-rules';
+import { bookingTransaction, expireOverdueHolds, lockCourt, lockUser } from './booking-transaction';
 import { bookingInclude, toBooking } from './booking.mapper';
 
 @Injectable()
@@ -91,13 +91,7 @@ export class BookingsService {
     const { totalAmount, depositAmount } = priceBooking(court, range, now);
     if (holds.length >= MAX_PENDING_BOOKINGS) throw refused('PENDING_LIMIT_REACHED');
 
-    // The database counts an unpaid hold as taken until its status changes. The job that does
-    // that may be late, so the holds in our way are cleared here.
-    await tx.booking.updateMany({
-      where: { ...overlapping, ...isOverdue(now) },
-      data: { status: BookingStatus.EXPIRED },
-    });
-
+    await expireOverdueHolds(tx, { courtId, startAt, endAt }, now);
     // Whether the slot is really free is decided here, by the constraint bookings_no_overlap
     const booking = await tx.booking.create({
       data: {

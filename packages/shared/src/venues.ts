@@ -37,7 +37,7 @@ export const venueCardSchema = z.object({
   priceFrom: moneySchema.nullable(),
   /** Nearest start times with at least one free hour. Empty when the query has no `date`. */
   nextSlots: z
-    .array(z.object({ courtId: idSchema, startMinute: minuteSchema }))
+    .array(z.object({ courtId: idSchema, sport: sportSchema, startMinute: minuteSchema }))
     .max(MAX_NEXT_SLOTS),
 });
 export type VenueCard = z.infer<typeof venueCardSchema>;

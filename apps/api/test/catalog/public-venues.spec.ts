@@ -144,6 +144,17 @@ describe('search', () => {
     expect(pickleball.total).toBe(1);
   });
 
+  it('finds nothing when the text is only tone marks', async () => {
+    await createVenue(app, ownerId);
+    // Combining acute and grave accents: nothing is left of them without the marks
+    const q = '\u0301\u0300';
+
+    expect(await search({ q })).toMatchObject({ items: [], total: 0 });
+    expect(await search({ q, date: tomorrow })).toMatchObject({ items: [], total: 0 });
+    // Spaces alone are trimmed away by the contract: that is no search at all
+    expect((await search({ q: '   ' })).total).toBe(1);
+  });
+
   it('rejects a date that does not exist', async () => {
     await api(app).get('venues?date=2027-02-30').expect(400);
   });
@@ -159,9 +170,9 @@ describe('search by date', () => {
     const [card] = (await search({ date: tomorrow })).items;
 
     expect(card.nextSlots).toEqual([
-      { courtId: second!.id, startMinute: 1020 },
-      { courtId: first!.id, startMinute: 1140 },
-      { courtId: first!.id, startMinute: 1170 },
+      { courtId: second!.id, sport: 'BADMINTON', startMinute: 1020 },
+      { courtId: first!.id, sport: 'BADMINTON', startMinute: 1140 },
+      { courtId: first!.id, sport: 'BADMINTON', startMinute: 1170 },
     ]);
   });
 
@@ -176,6 +187,25 @@ describe('search by date', () => {
       Array(3).fill(venue.courts[1]!.id),
     );
     expect(card.nextSlots[0].startMinute).toBe(1140);
+  });
+
+  it('says which sport the free court of each start time has', async () => {
+    const venue = await createVenue(app, ownerId, {
+      courts: [
+        { rules: allWeek(1080, 1260, 100_000) },
+        { sport: 'PICKLEBALL', rules: allWeek(1020, 1260, 100_000) },
+      ],
+    });
+    const [badminton, pickleball] = venue.courts;
+
+    const [card] = (await search({ date: tomorrow })).items;
+
+    // At 18:00 both sports are free: the first court is named
+    expect(card.nextSlots).toEqual([
+      { courtId: pickleball!.id, sport: 'PICKLEBALL', startMinute: 1020 },
+      { courtId: pickleball!.id, sport: 'PICKLEBALL', startMinute: 1050 },
+      { courtId: badminton!.id, sport: 'BADMINTON', startMinute: 1080 },
+    ]);
   });
 
   it('leaves out a venue without a free hour, even with half hours on two courts', async () => {
@@ -273,6 +303,44 @@ describe('search by date', () => {
     expect((await search({ date: dateIn(-1) })).total).toBe(0);
     expect((await search({ date: dateIn(15) })).total).toBe(0);
     expect((await search({ date: dateIn(14) })).total).toBe(1);
+  });
+});
+
+describe('price from', () => {
+  const rule = (
+    dayType: 'WEEKDAY' | 'WEEKEND',
+    startMinute: number,
+    endMinute: number,
+    pricePerHour: number,
+  ) => ({ dayType, startMinute, endMinute, pricePerHour });
+  // The venue is open 17:00-21:00
+  const rules = [
+    rule('WEEKDAY', 360, 1020, 10_000), // ends at opening time
+    rule('WEEKDAY', 1020, 1260, 100_000),
+    rule('WEEKDAY', 1260, 1320, 20_000), // starts at closing time
+    rule('WEEKEND', 960, 1050, 40_000), // only half an hour of it is open
+    rule('WEEKEND', 1050, 1260, 200_000),
+  ];
+  const monday = new Date('2027-01-11T00:00:00Z');
+  const priceOn = async (date: string) => (await searchAt(monday, date)).items[0]!.priceFrom;
+
+  it('ignores hours when the venue is closed', async () => {
+    await createVenue(app, ownerId, { courts: [{ rules }] });
+
+    expect((await search()).items[0].priceFrom).toBe(40_000);
+  });
+
+  it('takes only the day type of the searched date', async () => {
+    await createVenue(app, ownerId, { courts: [{ rules }] });
+
+    expect(await priceOn('2027-01-15')).toBe(100_000); // Friday
+    expect(await priceOn('2027-01-16')).toBe(40_000); // Saturday
+  });
+
+  it('has no price when every rule is outside the opening hours', async () => {
+    await createVenue(app, ownerId, { courts: [{ rules: [rule('WEEKDAY', 360, 1020, 10_000)] }] });
+
+    expect((await search()).items[0].priceFrom).toBeNull();
   });
 });
 

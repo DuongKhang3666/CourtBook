@@ -37,24 +37,23 @@ test('from the home page to a free hour of a court', async ({ page }) => {
   // The times on the card are those of the API
   const response = await page.request.get(`/api/v1/venues?q=may+tre&date=${date}`);
   const venue = ((await response.json()) as VenueListResponse).items[0]!;
-  const times = venue.nextSlots.map(
-    ({ startMinute }) => new Date(startMinute * 60_000).toISOString().slice(11, 16), // HH:mm
-  );
+  const clock = (minute: number) => new Date(minute * 60_000).toISOString().slice(11, 16); // HH:mm
+  const times = venue.nextSlots.map(({ startMinute }) => clock(startMinute));
   expect(times).toHaveLength(3);
   const slots = card.getByRole('listitem').getByRole('link');
   await expect(slots).toHaveText(times);
 
   await slots.last().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Cầu lông Mây Tre' })).toBeVisible();
-  const url = new URL(page.url());
-  expect(url.pathname).toBe('/venues/cau-long-may-tre');
-  expect(Object.fromEntries(url.searchParams)).toEqual({
-    date,
-    court: venue.nextSlots[2]!.courtId,
-    start: times[2],
-  });
-  // The booking bar repeats the time from the card, with or without the grid
-  await expect(page.getByRole('region', { name: 'Đặt sân' })).toContainText(times[2]!);
+  // The card only knows the start. Once the grid is there, the page picks the shortest booking from
+  // that time and writes its end into the URL, so wait for the URL that stays.
+  const { courtId, startMinute } = venue.nextSlots[2]!;
+  const end = clock(startMinute + 60);
+  await expect
+    .poll(() => Object.fromEntries(new URL(page.url()).searchParams))
+    .toEqual({ date, court: courtId, start: times[2], end });
+  expect(new URL(page.url()).pathname).toBe('/venues/cau-long-may-tre');
+  await expect(page.getByRole('region', { name: 'Đặt sân' })).toContainText(`${times[2]}–${end}`);
 });
 
 test('the free times of a two-sport venue say which sport they are', async ({ page }) => {

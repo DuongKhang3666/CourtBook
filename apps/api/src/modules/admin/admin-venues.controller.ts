@@ -47,6 +47,17 @@ export class AdminVenuesController {
     return adminVenueListResponseSchema.parse(await this.venues.list(query));
   }
 
+  @Get(':id')
+  @ApiOperation({ summary: 'One venue with its courts and prices, in any status' })
+  @ApiParam({ name: 'id', description: 'Venue id' })
+  @ApiOkResponse({ standardSchema: adminVenueSchema })
+  @ApiNotFoundResponse({ description: 'No such venue' })
+  async detail(
+    @Param(new ZodValidationPipe(idParamSchema)) { id }: { id: string },
+  ): Promise<AdminVenue> {
+    return adminVenueSchema.parse(await this.venues.detail(id));
+  }
+
   @Post(':id/approve')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Approve a pending venue' })

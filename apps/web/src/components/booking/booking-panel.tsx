@@ -85,6 +85,8 @@ export function BookingPanel({
   const { data: user, isError: userFailed, refetch: refetchUser } = useCurrentUser();
   const hold = useCreateBooking();
   const holding = hold.isPending || hold.isSuccess;
+  // The button only locks with the next render: a double click would get through before that
+  const pressed = useRef(false);
   const [problem, setProblem] = useState<HoldProblem | null>(null);
   const [notice, setNotice] = useState<React.ReactNode>(null);
   const [lost, setLost] = useState<{ href: string; text: string } | null>(null);
@@ -214,7 +216,7 @@ export function BookingPanel({
 
   function holdSelection() {
     const current = latestSelection();
-    if (!current || holding) return;
+    if (!current || holding || pressed.current) return;
     if (!user) return router.push(authHref('/login', venueHref(venue.slug, { date, ...current })));
     const body = { ...current, date };
     const court = courts!.find((item) => item.id === current.courtId)!;
@@ -222,12 +224,14 @@ export function BookingPanel({
     const total =
       Object.values(body).join() === range ? shownTotal! : selectionPrice(current, court.cells);
     setProblem(null);
+    pressed.current = true;
     hold.mutate(body, {
       onSuccess(booking) {
         rememberSeenTotal(booking.id, total);
         router.push(`/checkout/${booking.id}`);
       },
       onError(error) {
+        pressed.current = false;
         const next = holdProblem(error as ApiError);
         setProblem(next);
         if (next.dropSelection) {

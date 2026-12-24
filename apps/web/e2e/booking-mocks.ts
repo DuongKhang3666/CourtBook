@@ -8,6 +8,8 @@ import {
   bookingSchema,
   quoteResponseSchema,
   type Booking,
+  type BookingPayment,
+  type PaymentStatus,
   type CreateBookingRequest,
   type ErrorCode,
   type SlotStatus,
@@ -105,6 +107,23 @@ export async function mockQuote(page: Page) {
       }),
     );
   });
+}
+
+export function fakePayment(
+  status: PaymentStatus,
+  overrides: Partial<BookingPayment> = {},
+): BookingPayment {
+  return {
+    id: randomUUID(),
+    txnRef: 'CB7F3K2Q1',
+    status,
+    amount: 54_000,
+    refundAmount: 0,
+    createdAt: new Date().toISOString(),
+    paidAt: status === 'PENDING' || status === 'FAILED' ? null : new Date().toISOString(),
+    refundedAt: status === 'REFUNDED' ? new Date().toISOString() : null,
+    ...overrides,
+  };
 }
 
 export function fakeBooking(overrides: Partial<Booking> = {}): Booking {

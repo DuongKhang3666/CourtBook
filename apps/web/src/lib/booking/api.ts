@@ -4,6 +4,7 @@
 import {
   availabilityResponseSchema,
   bookingSchema,
+  createPaymentResponseSchema,
   myBookingsResponseSchema,
   quoteResponseSchema,
   type Booking,
@@ -11,7 +12,7 @@ import {
   type CreateBookingRequest,
 } from '@courtbook/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 
 // Often enough to see a slot go, rare enough for a free server. TanStack Query pauses the timer
 // while the tab is in the background and asks again as soon as the visitor comes back.
@@ -73,6 +74,28 @@ export function useCreateBooking() {
     onSuccess(booking) {
       queryClient.setQueryData(['booking', booking.id], booking);
       void queryClient.invalidateQueries({ queryKey: ['my-bookings'] });
+    },
+  });
+}
+
+/**
+ * A new attempt to pay the deposit, then the browser leaves for VNPay. The payment link is used
+ * once and thrown away: it is not returned, so it is not kept in any cache.
+ */
+export function usePayDeposit(bookingId: string) {
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async () => {
+      const { paymentUrl } = await api.request(`/bookings/${bookingId}/payments`, {
+        method: 'POST',
+        schema: createPaymentResponseSchema,
+      });
+      const url = new URL(paymentUrl);
+      // "javascript:" is a valid URL too
+      if (url.protocol !== 'https:') {
+        throw new ApiError('INVALID_RESPONSE', 'Đường dẫn thanh toán không hợp lệ.', 200);
+      }
+      window.location.assign(url);
     },
   });
 }

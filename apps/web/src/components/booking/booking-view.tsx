@@ -3,7 +3,7 @@
 // The two pages about one booking: right after holding it (checkout) and from "my bookings"
 import type { Booking, PaymentStatus } from '@courtbook/shared';
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { RequireAuth } from '@/components/auth/require-auth';
 import { buttonVariants } from '@/components/ui/button';
 import { useBooking } from '@/lib/booking/api';
@@ -16,6 +16,7 @@ import { useNow } from '@/lib/use-now';
 import { BookingFacts, CancellationPolicy } from './booking-facts';
 import { BookingError, BookingSkeleton } from './booking-states';
 import { HoldCountdown } from './hold-countdown';
+import { PayDeposit } from './pay-deposit';
 import { StatusBadge } from './status-badge';
 
 export function BookingView({ id, page }: { id: string; page: 'checkout' | 'detail' }) {
@@ -37,6 +38,7 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
 
   // The hold just ran out on screen: ask the server what the booking is now
   const { refetch } = query;
+  const reload = useCallback(() => void refetch(), [refetch]);
   useEffect(() => {
     if (holdEnded) void refetch();
   }, [holdEnded, refetch]);
@@ -107,14 +109,18 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
       <BookingFacts booking={booking} status={status} />
       {page === 'detail' && <Payments booking={booking} />}
 
-      {held && (
-        <div className="rounded-lg border border-dashed border-input p-4">
-          <p className="font-medium">Thanh toán online chưa mở.</p>
-          <p>
-            Bạn chưa phải trả gì. Chỗ được giữ đến hết giờ ở trên rồi tự bỏ. Đây là môi trường thử
-            nghiệm, không trừ tiền thật.
-          </p>
-        </div>
+      {held && page === 'checkout' && (
+        <>
+          {booking.payments[0]?.status === 'PENDING' && (
+            <p>Nếu bạn vừa trả xong ở VNPay, hãy đợi đơn cập nhật trước khi trả lại.</p>
+          )}
+          <PayDeposit
+            bookingId={booking.id}
+            amount={booking.depositAmount}
+            holdLeft={remaining}
+            onStale={reload}
+          />
+        </>
       )}
       {(status === 'PENDING_PAYMENT' || status === 'CONFIRMED') && (
         <>
@@ -140,7 +146,7 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
         ) : (
           held && (
             <Link href={`/checkout/${booking.id}`} className={buttonVariants()}>
-              Xem trang giữ chỗ
+              Thanh toán cọc {formatMoney(booking.depositAmount)}
             </Link>
           )
         )}

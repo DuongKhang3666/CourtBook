@@ -52,11 +52,10 @@ test('holding a slot leads to the checkout page with what was held', async ({ pa
   await expect(main).toContainText('54.000đ');
   await expect(main).toContainText('126.000đ');
   await expect(main).toContainText('được hoàn 100% tiền cọc');
-  await expect(main).toContainText('Thanh toán online chưa mở.');
+  await expect(main).toContainText('không trừ tiền thật');
   // Nothing is paid yet, so no refund sum is promised
   await expect(main).not.toContainText('Nếu hủy lúc này');
-  // No button that would pretend to pay or cancel
-  await expect(main.getByRole('button')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: 'Thanh toán cọc 54.000đ' })).toBeVisible();
   await expect(page.getByRole('timer')).toHaveText(/^(9:5\d|10:00)$/);
 
   // Back on the grid the time is held, by this customer, and the page points to the booking

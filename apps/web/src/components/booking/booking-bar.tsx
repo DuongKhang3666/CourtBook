@@ -3,6 +3,7 @@
 // The summary and the button that stay at the bottom of the screen while a time is being picked
 // (spec 12.3). Only shows: the decisions are made by BookingPanel.
 import { HOLD_MINUTES, type QuoteResponse, type User } from '@courtbook/shared';
+import { cn } from 'cn';
 import { CircleAlert, LoaderCircle, Minus, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -46,7 +47,9 @@ export function BookingBar({
   problem,
   notice,
   loginHref,
+  pinned,
 }: {
+  pinned: boolean;
   selection?: BarSelection;
   order?: BarOrder;
   action: BarAction;
@@ -59,7 +62,10 @@ export function BookingBar({
       aria-label="Đặt sân"
       // Sticks to the bottom of the screen for as long as the grid is around it. Not on a very low
       // window (phone on its side, or 200% zoom): there it would cover most of the grid
-      className="sticky bottom-0 z-40 [@media(max-height:32rem)]:static -mx-4 flex flex-col gap-2 border-t border-court-cover bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg md:mx-0 md:gap-3 md:rounded-lg md:border md:p-4"
+      className={cn(
+        '-mx-4 flex flex-col gap-2 border-t border-court-cover bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg md:mx-0 md:gap-3 md:rounded-lg md:border md:p-4',
+        pinned && 'sticky bottom-0 z-40 [@media(max-height:32rem)]:static',
+      )}
     >
       {problem && (
         <div role="alert" className="flex items-start gap-2 text-destructive">

@@ -223,7 +223,7 @@ export function BookingPanel({
     onClear: clear,
   };
 
-  // What the bar says about the chosen time, also before the grid is there
+  // What the bar says about the chosen time, also while the grid is still on its way
   const barCourt = selectionCourt ?? venue.courts.find((court) => court.id === link.courtId);
   const barTime = selection
     ? formatTimeRangeOfDay(selection.startMinute, selection.endMinute)
@@ -354,6 +354,8 @@ export function BookingPanel({
 
       {showBar && (
         <BookingBar
+          // Without a grid there is nothing to stick to: it would only cover the loading or error
+          pinned={courts !== null}
           problem={problem}
           notice={shownNotice}
           loginHref={loginHref}
@@ -438,7 +440,8 @@ function CourtTabs({
           </Tabs.Tab>
         ))}
       </Tabs.List>
-      <Tabs.Panel value={active.id} className="flex flex-col gap-2">
+      {/* Not a Tab stop of its own: the grid inside is, and Tab should go straight to it */}
+      <Tabs.Panel value={active.id} tabIndex={-1} className="flex flex-col gap-2">
         {children}
       </Tabs.Panel>
     </Tabs.Root>

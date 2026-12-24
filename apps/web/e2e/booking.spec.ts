@@ -62,6 +62,20 @@ test.describe('on a phone', () => {
     expect(query(page).start).toBeUndefined();
   });
 
+  test('Tab goes from the court tabs straight into the grid', async ({ page }) => {
+    await open(page);
+    await page.getByRole('tab', { name: 'Sân 1' }).focus();
+    await page.keyboard.press('ArrowRight'); // the next court tab
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await expect(cell(page, 'Sân 2', '05:00')).toBeFocused();
+    // An hour per row here: down is one hour later, right half an hour
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect(bar(page)).toContainText('06:30–07:30');
+  });
+
   test('tabs switch the court and nothing scrolls sideways', async ({ page }) => {
     await open(page);
     await page.getByRole('tab', { name: 'Sân 2' }).tap();
@@ -233,6 +247,8 @@ test('the grid can fail and be asked again, keeping the chosen time on screen', 
 
   await expect(page.getByRole('main')).toContainText('Chưa tải được giờ trống');
   await expect(bar(page)).toContainText('từ 18:00');
+  // Not pinned over the page while there is no grid
+  await expect(bar(page)).toHaveCSS('position', 'static');
   broken = false;
   await page.getByRole('button', { name: 'Thử lại' }).click();
   await expect(bar(page)).toContainText('18:00–19:00');

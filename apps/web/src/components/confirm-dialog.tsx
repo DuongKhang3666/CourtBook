@@ -21,6 +21,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   children,
+  fields,
 }: {
   open: boolean;
   title: string;
@@ -34,6 +35,8 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   children: React.ReactNode;
+  /** Inputs of the dialog, outside the text that is read out as its description */
+  fields?: React.ReactNode;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
 
@@ -49,6 +52,7 @@ export function ConfirmDialog({
         <AlertDialogDescription render={<div />} className="flex flex-col gap-2 wrap-anywhere">
           {children}
         </AlertDialogDescription>
+        {fields}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button
             ref={cancel}

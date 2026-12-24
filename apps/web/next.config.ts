@@ -25,6 +25,9 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   poweredByHeader: false,
+  // Only the app's own pictures may be resized by our server. Photos that owners link from other
+  // sites are loaded by the browser itself (see components/venue/venue-image.tsx).
+  images: { localPatterns: [{ pathname: '/images/**', search: '' }] },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },

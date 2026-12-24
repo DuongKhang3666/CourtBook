@@ -25,7 +25,7 @@ import {
   reportFilterOf,
   reportHref,
 } from '@/lib/owner/report';
-import { ColumnChart } from './column-chart';
+import { ColumnChart, DENSE } from './column-chart';
 import { ReportFigures } from './report-figures';
 import { ReportFilterForm } from './report-filter';
 
@@ -122,7 +122,7 @@ function Report({ report }: { report: ReportSummaryResponse }) {
             top={axisTop(largest)}
             formatTick={formatShortMoney}
             // About six dates on a phone; in a long range one a month
-            tickEvery={days.length > 62 ? 30 : Math.ceil(days.length / 6)}
+            tickEvery={days.length > DENSE ? 30 : Math.ceil(days.length / 6)}
             columns={days.map((day) => ({
               key: day.date,
               tick: dayAndMonth(day.date),

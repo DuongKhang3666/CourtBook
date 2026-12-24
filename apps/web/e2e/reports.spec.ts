@@ -116,7 +116,13 @@ test('a year fits a phone, and a wrong range is refused at its field', async ({ 
   await from.fill(daysFromToday(-365));
   await page.getByRole('button', { name: 'Xem báo cáo' }).click();
   await expect(scroller).toBeVisible();
-  expect(await scroller.evaluate((box) => box.scrollWidth > box.clientWidth)).toBe(true);
+  // It opens at the latest days, not a year ago
+  const position = await scroller.evaluate((box) => ({
+    left: box.scrollLeft,
+    hidden: box.scrollWidth - box.clientWidth,
+  }));
+  expect(position.hidden).toBeGreaterThan(0);
+  expect(position.hidden - position.left).toBeLessThan(2);
   expect(await pageWidth(page)).toBeLessThanOrEqual(360);
 
   const asked: string[] = [];

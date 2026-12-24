@@ -1,6 +1,7 @@
 // Columns drawn with plain boxes: two simple charts do not justify a chart library. The drawing
 // is for the eyes only; the same numbers are in a table below it.
 import { cn } from 'cn';
+import { useEffect, useRef } from 'react';
 
 export type Column = {
   key: string;
@@ -13,8 +14,12 @@ export type Column = {
   value: number | null;
 };
 
-/** From this many columns on they keep a width of their own and the chart scrolls sideways. */
-const DENSE = 62;
+/**
+ * From this many columns on each keeps a width of its own: 366 days fit a desktop and scroll
+ * sideways on a phone.
+ */
+export const DENSE = 62;
+const DENSE_COLUMN_PX = 3;
 
 export function ColumnChart({
   title,
@@ -35,9 +40,20 @@ export function ColumnChart({
   tickEvery: number;
 }) {
   const dense = columns.length > DENSE;
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // A long range opens at its latest columns, which are the ones an owner looks for
+  useEffect(() => {
+    const box = scroller.current;
+    if (box) box.scrollLeft = box.scrollWidth;
+  }, [columns.length]);
 
   return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-2">
+    <section
+      aria-label={title}
+      // A long one takes the whole row
+      className={cn('flex min-w-0 flex-col gap-2', dense && 'lg:col-span-2')}
+    >
       <h2 className="type-section-title">{title}</h2>
       <div className="flex gap-2 rounded-lg border border-court-cover bg-card p-3">
         <div
@@ -49,6 +65,7 @@ export function ColumnChart({
           <span className="translate-y-1/2">{formatTick(0)}</span>
         </div>
         <div
+          ref={scroller}
           // Only a chart that scrolls needs to be reached by the keyboard
           {...(dense && {
             tabIndex: 0,
@@ -57,7 +74,10 @@ export function ColumnChart({
           })}
           className={cn('min-w-0 flex-1', dense && 'overflow-x-auto')}
         >
-          <div aria-hidden="true" style={dense ? { minWidth: columns.length * 4 } : undefined}>
+          <div
+            aria-hidden="true"
+            style={dense ? { minWidth: columns.length * DENSE_COLUMN_PX } : undefined}
+          >
             <div className="flex h-48 items-end border-y border-court-cover bg-linear-to-t from-transparent from-50% via-court-cover via-50% to-transparent to-[calc(50%+1px)]">
               {columns.map((column) => (
                 <div

@@ -28,6 +28,20 @@ describe('API with a real PostgreSQL', () => {
     expect(response.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('has a liveness route for the host that shows the address the API sees', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/health/live')
+      .set('X-Forwarded-For', '203.0.113.7')
+      .expect(200);
+
+    // Trust in the header is off by default, so what the caller wrote is not taken as their address
+    expect(response.body).toEqual({
+      status: 'ok',
+      clientIp: expect.stringContaining('127.0.0.1'),
+      forwardedFor: '203.0.113.7',
+    });
+  });
+
   it('can enable btree_gist, which the booking constraint needs', async () => {
     const prisma = app.get(PrismaService);
 
@@ -67,6 +81,7 @@ describe('API with a real PostgreSQL', () => {
     await container.stop();
     databaseStopped = true;
 
+    await request(app.getHttpServer()).get('/api/v1/health/live').expect(200);
     const response = await request(app.getHttpServer()).get('/api/v1/health').expect(503);
 
     expect(response.body).toEqual({

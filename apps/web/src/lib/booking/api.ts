@@ -7,6 +7,7 @@ import {
   createPaymentResponseSchema,
   myBookingsResponseSchema,
   quoteResponseSchema,
+  vnpayReturnResponseSchema,
   type Booking,
   type BookingTab,
   type CreateBookingRequest,
@@ -100,11 +101,34 @@ export function usePayDeposit(bookingId: string) {
   });
 }
 
-export function useBooking(id: string) {
+export function useBooking(
+  id: string,
+  /** Milliseconds until the next request, or false to stop asking */
+  pollEvery?: (booking: Booking) => number | false,
+) {
   return useQuery<Booking>({
     queryKey: ['booking', id],
     queryFn: ({ signal }) => api.request(`/bookings/${id}`, { schema: bookingSchema, signal }),
     refetchOnWindowFocus: 'always',
+    refetchInterval: (query) =>
+      pollEvery && query.state.data ? pollEvery(query.state.data) : false,
+  });
+}
+
+/**
+ * Asks the API what the query VNPay added to the address says. The query goes on unchanged: the
+ * signature covers it. The answer is for display only, it does not say that anybody paid.
+ */
+export function useVnpayReturn(query: string) {
+  return useQuery({
+    queryKey: ['vnpay-return', query],
+    queryFn: ({ signal }) =>
+      api.request(`/payments/vnpay/return?${query}`, {
+        schema: vnpayReturnResponseSchema,
+        signal,
+      }),
+    staleTime: Infinity,
+    gcTime: 0,
   });
 }
 

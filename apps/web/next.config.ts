@@ -29,7 +29,14 @@ const nextConfig: NextConfig = {
   // sites are loaded by the browser itself (see components/venue/venue-image.tsx).
   images: { localPatterns: [{ pathname: '/images/**', search: '' }] },
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      // VNPay sends the customer here with a signature in the address: tell no one about it
+      {
+        source: '/payment/result',
+        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+      },
+    ];
   },
   // The browser calls the API on the web origin, so auth cookies are first-party (spec section 9).
   // Rewrites are fixed at build time: set API_URL before `next build`.

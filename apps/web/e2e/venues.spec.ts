@@ -29,7 +29,10 @@ test('from the home page to a free hour of a court', async ({ page }) => {
 
   await expect(cards(page)).toHaveCount(1);
   const card = cards(page).filter({ hasText: 'Cầu lông Mây Tre' });
-  await expect(card).toContainText('Từ 80.000đ/giờ');
+  // Weekends cost more. `new Date` reads a plain date as UTC midnight, so the time zone of this
+  // machine has no effect
+  const isWeekend = [0, 6].includes(new Date(date).getUTCDay());
+  await expect(card).toContainText(`Từ ${isWeekend ? '110.000' : '80.000'}đ/giờ`);
 
   // The times on the card are those of the API
   const response = await page.request.get(`/api/v1/venues?q=may+tre&date=${date}`);

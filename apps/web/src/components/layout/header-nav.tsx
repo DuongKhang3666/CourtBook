@@ -33,7 +33,9 @@ export function HeaderNav() {
     <Link
       key={href}
       href={href}
-      aria-current={pathname === href ? 'page' : undefined}
+      aria-current={
+        pathname === href ? 'page' : pathname.startsWith(`${href}/`) ? 'true' : undefined
+      }
       className={buttonVariants({
         variant: 'ghost',
         className: `aria-[current]:underline aria-[current]:underline-offset-8 ${Icon ? 'max-sm:size-11 max-sm:px-0' : ''}`,

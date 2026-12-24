@@ -1,5 +1,5 @@
 import type { UserRole } from '@courtbook/shared';
-import { CalendarCheck, Search, type LucideIcon } from 'lucide-react';
+import { CalendarCheck, Search, Store, type LucideIcon } from 'lucide-react';
 
 export type NavItem = {
   href: string;
@@ -14,6 +14,7 @@ export type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { href: '/venues', label: 'Tìm sân', icon: Search },
   { href: '/me/bookings', label: 'Đơn của tôi', icon: CalendarCheck, roles: ['CUSTOMER'] },
+  { href: '/owner/venues', label: 'Cơ sở của tôi', icon: Store, roles: ['OWNER'] },
 ];
 
 export function navItemsFor(role: UserRole | null) {

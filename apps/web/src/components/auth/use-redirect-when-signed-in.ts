@@ -1,6 +1,6 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
-import { getSafeReturnPath } from '@/lib/auth/return-path';
+import { afterLoginPath } from '@/lib/auth/home';
 import { useCurrentUser } from '@/lib/auth/session';
 
 /**
@@ -13,7 +13,7 @@ export function useRedirectWhenSignedIn() {
   const { data: user } = useCurrentUser();
 
   useEffect(() => {
-    if (user) router.replace(getSafeReturnPath(next));
+    if (user) router.replace(afterLoginPath(next, user.role));
   }, [user, next, router]);
 
   return { isSignedIn: Boolean(user), next };

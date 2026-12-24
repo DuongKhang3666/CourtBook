@@ -234,7 +234,7 @@ test('"over" follows the clock of the server, not the one of the device', async 
 test('an owner is told that the account cannot book', async ({ page }) => {
   await page.goto('/login');
   await fillLogin(page, 'demo.chusan1@example.test', 'courtbook-demo');
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/owner/venues');
   await open(page);
   await cell(page, 'Sân 1', '18:00').click();
   await expect(bar(page)).toContainText('Tài khoản chủ sân không đặt được sân.');

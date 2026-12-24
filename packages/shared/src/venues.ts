@@ -17,8 +17,9 @@ import {
 
 /** GET /venues */
 export const venueListQuerySchema = pageQuerySchema.extend({
-  q: optionalQuery(inputStringSchema().trim().max(100)),
-  district: optionalQuery(inputStringSchema().trim().max(100)),
+  // normalize(): names are stored that way, see textSchema
+  q: optionalQuery(inputStringSchema().normalize().trim().max(100)),
+  district: optionalQuery(inputStringSchema().normalize().trim().max(100)),
   sport: optionalQuery(sportSchema),
   date: optionalQuery(dateSchema),
 });

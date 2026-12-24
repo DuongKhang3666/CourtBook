@@ -26,6 +26,8 @@ import {
   minuteRangeError,
   minuteSchema,
   noteSchema,
+  optionalPhoneSchema,
+  optionalTextSchema,
   phoneSchema,
   pricePerHourSchema,
   textSchema,
@@ -34,23 +36,27 @@ import { courtSchema, venueDetailSchema } from './venues';
 
 // Venue
 
+/**
+ * An http(s) address, or a picture that is part of the web app, such as /images/venues/court-1.webp
+ * (the seed uses those). Nothing else, so a link can never run a script.
+ */
+const isImageUrl = (value: string) =>
+  /^\/images\/[\w/-]+\.(webp|jpe?g|png)$/.test(value) ||
+  z.url({ protocol: /^https?$/ }).safeParse(value).success;
+
 // No `.default()` here: the PATCH schema below would apply it too and overwrite saved data
 const venueFields = z.object({
-  name: textSchema(100),
-  description: inputStringSchema().trim().max(2000, 'Tối đa 2000 ký tự.').optional(),
-  address: textSchema(200),
-  district: textSchema(100),
-  city: textSchema(100),
+  name: textSchema(100, 'Vui lòng nhập tên cơ sở.'),
+  description: optionalTextSchema(2000).optional(),
+  address: textSchema(200, 'Vui lòng nhập địa chỉ.'),
+  district: textSchema(100, 'Vui lòng nhập quận/huyện.'),
+  city: textSchema(100, 'Vui lòng nhập tỉnh/thành phố.'),
   phone: phoneSchema,
   openMinute: minuteSchema,
   closeMinute: minuteSchema,
-  /** In display order. Only http(s), so a link can never run a script. */
+  /** In display order */
   imageUrls: z
-    .array(
-      inputStringSchema().pipe(
-        z.url({ protocol: /^https?$/, error: 'Đường dẫn ảnh không hợp lệ.' }).max(2000),
-      ),
-    )
+    .array(inputStringSchema().max(2000).refine(isImageUrl, 'Đường dẫn ảnh không hợp lệ.'))
     .max(10, 'Tối đa 10 ảnh.')
     .optional(),
 });
@@ -115,7 +121,10 @@ export type ReplacePriceRulesRequest = z.infer<typeof replacePriceRulesRequestSc
 // Court
 
 /** POST /owner/venues/:id/courts */
-export const createCourtRequestSchema = z.object({ name: textSchema(100), sport: sportSchema });
+export const createCourtRequestSchema = z.object({
+  name: textSchema(100, 'Vui lòng nhập tên sân.'),
+  sport: sportSchema,
+});
 export type CreateCourtRequest = z.infer<typeof createCourtRequestSchema>;
 
 /** PATCH /owner/courts/:id. Courts are switched off with `isActive`, never deleted. */
@@ -200,8 +209,8 @@ export type CalendarResponse = z.infer<typeof calendarResponseSchema>;
 /** POST /owner/courts/:id/walk-ins. The API calculates the price. There is no deposit. */
 export const createWalkInRequestSchema = dayRangeSchema
   .extend({
-    customerName: textSchema(100),
-    customerPhone: phoneSchema.optional(),
+    customerName: textSchema(100, 'Vui lòng nhập tên khách.'),
+    customerPhone: optionalPhoneSchema,
     note: noteSchema.optional(),
   })
   .refine(isBookingLengthValid, bookingLengthError);

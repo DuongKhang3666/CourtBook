@@ -10,7 +10,7 @@ export const userRoleSchema = z.enum(['CUSTOMER', 'OWNER', 'ADMIN']);
 export const UserRole = userRoleSchema.enum;
 export type UserRole = z.infer<typeof userRoleSchema>;
 
-export const sportSchema = z.enum(['BADMINTON', 'PICKLEBALL']);
+export const sportSchema = z.enum(['BADMINTON', 'PICKLEBALL'], 'Vui lòng chọn môn.');
 export const Sport = sportSchema.enum;
 export type Sport = z.infer<typeof sportSchema>;
 

@@ -9,7 +9,7 @@ export const registerRequestSchema = z.object({
     .min(8, 'Mật khẩu cần ít nhất 8 ký tự.')
     // Hashing a huge password is slow, so an unlimited length would let anyone overload the API
     .max(128, 'Mật khẩu tối đa 128 ký tự.'),
-  fullName: textSchema(100),
+  fullName: textSchema(100, 'Vui lòng nhập họ và tên.'),
   phone: phoneSchema,
   role: userRoleSchema.extract([UserRole.CUSTOMER, UserRole.OWNER], {
     error: 'Vui lòng chọn tài khoản khách hoặc chủ sân.',

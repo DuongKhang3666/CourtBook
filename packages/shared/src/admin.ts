@@ -10,10 +10,10 @@ import {
   instantSchema,
   minuteSchema,
   moneySchema,
+  multilineTextSchema,
   optionalQuery,
   pageQuerySchema,
   pageSchema,
-  textSchema,
 } from './fields';
 import { courtSchema } from './venues';
 
@@ -56,7 +56,9 @@ export const adminVenueListResponseSchema = pageSchema(adminVenueSchema);
 export type AdminVenueListResponse = z.infer<typeof adminVenueListResponseSchema>;
 
 /** POST /admin/venues/:id/reject. The owner needs the reason to fix the venue. */
-export const rejectVenueRequestSchema = z.object({ reason: textSchema(500) });
+export const rejectVenueRequestSchema = z.object({
+  reason: multilineTextSchema(500, 'Vui lòng nhập lý do từ chối.'),
+});
 export type RejectVenueRequest = z.infer<typeof rejectVenueRequestSchema>;
 
 /** Route parameter of POST /admin/refunds/:paymentId/complete, which has no request body. */

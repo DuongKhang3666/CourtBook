@@ -1,0 +1,28 @@
+import { APP_UTC_OFFSET, MAX_ADVANCE_DAYS } from '@courtbook/shared';
+
+// Dates are "YYYY-MM-DD" calendar dates in Vietnam, times are minutes from 00:00 there.
+// Nothing here depends on the time zone of the server.
+
+const MS_PER_MINUTE = 60_000;
+const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
+
+/** The moment that is `minute` minutes after midnight of `date`. 1440 is the next midnight. */
+export function instantOf(date: string, minute: number): Date {
+  return new Date(Date.parse(`${date}T00:00:00${APP_UTC_OFFSET}`) + minute * MS_PER_MINUTE);
+}
+
+/** The date in Vietnam at this moment. At 18:00 UTC it is already the next day there. */
+export function vietnamDateOf(instant: Date): string {
+  const offset = instantOf('1970-01-01', 0).getTime();
+  return new Date(instant.getTime() - offset).toISOString().slice(0, 10);
+}
+
+/** Today and the next 14 days. */
+export function isBookableDate(date: string, now: Date): boolean {
+  const today = vietnamDateOf(now);
+  const last = new Date(Date.parse(today) + MAX_ADVANCE_DAYS * MS_PER_DAY)
+    .toISOString()
+    .slice(0, 10);
+  // YYYY-MM-DD strings sort in date order
+  return date >= today && date <= last;
+}

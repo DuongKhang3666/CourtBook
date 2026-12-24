@@ -209,8 +209,10 @@ model Booking {
   // Half-open range [startAt, endAt): 18:00-19:00 and 19:00-20:00 do not overlap
   startAt       DateTime      @map("start_at") @db.Timestamptz
   endAt         DateTime      @map("end_at") @db.Timestamptz
-  // Copied at booking time, so later price changes do not affect it
+  // Both amounts are copied at booking time, so later price changes do not affect them
   totalAmount   Int           @default(0) @map("total_amount")
+  // Paid through VNPay, the rest is paid at the venue. Always 0 for WALK_IN and BLOCK (CHECK).
+  depositAmount Int           @default(0) @map("deposit_amount")
   holdExpiresAt DateTime?     @map("hold_expires_at") @db.Timestamptz
   customerName  String?       @map("customer_name")
   customerPhone String?       @map("customer_phone")
@@ -241,6 +243,7 @@ model Payment {
   id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bookingId     String        @map("booking_id") @db.Uuid
   txnRef        String        @unique @map("txn_ref")
+  // Equals the deposit of the booking, not its total
   amount        Int
   status        PaymentStatus @default(PENDING)
   // Transaction number and response code from VNPay

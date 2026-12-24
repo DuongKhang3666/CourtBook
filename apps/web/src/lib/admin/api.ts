@@ -10,13 +10,25 @@ import { api } from '@/lib/api';
 
 const adminVenuesKey = ['admin', 'venues'] as const;
 
-export function useAdminVenues(status: VenueStatus | undefined, page: number) {
+export function useAdminVenues(status: VenueStatus | undefined, page: number, enabled: boolean) {
   const query = new URLSearchParams({ ...(status && { status }), page: String(page) });
   return useQuery({
     queryKey: [...adminVenuesKey, status ?? 'all', page],
+    enabled,
     queryFn: ({ signal }) =>
       api.request(`/admin/venues?${query}`, { schema: adminVenueListResponseSchema, signal }),
     // Owners send venues in while the admin is elsewhere
+    refetchOnWindowFocus: 'always',
+  });
+}
+
+/** One venue with everything there is to check. `id` is undefined when the address has none. */
+export function useAdminVenue(id: string | undefined) {
+  return useQuery({
+    queryKey: [...adminVenuesKey, 'one', id],
+    enabled: id !== undefined,
+    queryFn: ({ signal }) =>
+      api.request(`/admin/venues/${id}`, { schema: adminVenueSchema, signal }),
     refetchOnWindowFocus: 'always',
   });
 }

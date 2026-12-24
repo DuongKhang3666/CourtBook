@@ -1,7 +1,7 @@
 'use client';
 
 // The venues by approval status; one of them opened shows what to check before deciding
-import type { AdminVenue, AdminVenueListResponse } from '@courtbook/shared';
+import { idSchema, type AdminVenue, type AdminVenueListResponse } from '@courtbook/shared';
 import { cn } from 'cn';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -12,13 +12,14 @@ import { Pagination } from '@/components/pagination';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VenueStatusBadge } from '@/components/venue-status-badge';
-import { useAdminVenues } from '@/lib/admin/api';
+import { useAdminVenue, useAdminVenues } from '@/lib/admin/api';
 import {
   ADMIN_VENUE_TABS,
   adminVenuesHref,
   parseAdminVenues,
   type AdminVenueTab,
 } from '@/lib/admin/venues-url';
+import { ApiError } from '@/lib/api';
 import { formatDate, vietnamMoment } from '@/lib/format';
 import { VenueReview } from './venue-review';
 
@@ -28,10 +29,10 @@ export function AdminVenues() {
   const router = useRouter();
   const { tab, page, venueId } = parseAdminVenues(useSearchParams());
   const status = ADMIN_VENUE_TABS.find((item) => item.slug === tab)!.status;
-  const query = useAdminVenues(status, page);
+  // The opened venue is asked for by itself, so it does not matter which list it came from
+  const query = useAdminVenues(status, page, !venueId);
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeRef = useRef<HTMLParagraphElement>(null);
-  const opened = query.data?.items.find((venue) => venue.id === venueId);
   const listHref = adminVenuesHref(tab, page);
 
   // The buttons that had the focus are gone with the decision: continue from what it says
@@ -44,7 +45,7 @@ export function AdminVenues() {
     router.replace(listHref);
   }
 
-  if (venueId && query.data) {
+  if (venueId) {
     return (
       <div className="flex flex-col gap-4">
         <Link
@@ -53,11 +54,7 @@ export function AdminVenues() {
         >
           Danh sách cơ sở
         </Link>
-        {opened ? (
-          <VenueReview key={opened.id} venue={opened} onDecided={decided} />
-        ) : (
-          <EmptyState>Cơ sở này không còn trong danh sách. Hãy quay lại và chọn lại.</EmptyState>
-        )}
+        <OpenedVenue key={venueId} id={venueId} onDecided={decided} />
       </div>
     );
   }
@@ -105,6 +102,39 @@ export function AdminVenues() {
           <Skeleton className="h-16" />
         </div>
       )}
+    </div>
+  );
+}
+
+function OpenedVenue({
+  id,
+  onDecided,
+}: {
+  id: string;
+  onDecided: (message: string, failed?: boolean) => void;
+}) {
+  // The id comes from the address and goes into the path of an API call
+  const valid = idSchema.safeParse(id).success;
+  const venue = useAdminVenue(valid ? id : undefined);
+  const missing = !valid || (venue.error instanceof ApiError && venue.error.status === 404);
+
+  if (venue.data) return <VenueReview venue={venue.data} onDecided={onDecided} />;
+  if (missing) return <EmptyState>Không tìm thấy cơ sở này.</EmptyState>;
+  if (venue.error) {
+    return (
+      <ErrorState
+        message={venue.error.message}
+        onRetry={() => void venue.refetch()}
+        pending={venue.isFetching}
+      />
+    );
+  }
+  return (
+    <div role="status" className="flex max-w-xl flex-col gap-4">
+      <span className="sr-only">Đang tải cơ sở</span>
+      <Skeleton className="h-10 w-2/3" />
+      <Skeleton className="h-48" />
+      <Skeleton className="h-64" />
     </div>
   );
 }

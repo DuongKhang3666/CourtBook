@@ -9,6 +9,7 @@ import {
 } from '@courtbook/shared';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
+import { useHydrated } from '@/lib/use-hydrated';
 
 /**
  * Queries whose key starts with 'auth' describe the session. Every other query is treated as
@@ -39,13 +40,23 @@ async function fetchCurrentUser(signal: AbortSignal): Promise<User | null> {
   }
 }
 
-/** `data` is undefined while loading and null for a guest. */
+/**
+ * `data` is undefined while loading and null for a guest.
+ *
+ * The server renders without knowing who is visiting. Parts of a page hydrate one after another,
+ * so the answer can already be in the cache when a later part hydrates. That first render must
+ * still match the server HTML, so until then the hook says "not known yet".
+ */
 export function useCurrentUser() {
-  return useQuery({
+  const hydrated = useHydrated();
+  const { data, isError, error, refetch } = useQuery({
     queryKey: CURRENT_USER_KEY,
     queryFn: ({ signal }) => fetchCurrentUser(signal),
     staleTime: 60_000,
   });
+  return hydrated
+    ? { data, isError, error, refetch }
+    : { data: undefined, isError: false, error: null, refetch };
 }
 
 /** Keeps the cache in step with session changes from elsewhere. Returns an unsubscribe function. */

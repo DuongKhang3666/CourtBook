@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { EnvModule } from './common/config/env.module';
 import { HealthModule } from './common/health/health.module';
+import { RateLimitModule } from './common/http/rate-limit';
 import { PrismaModule } from './common/prisma/prisma.module';
+import { SchedulerModule } from './common/schedule/schedule';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { VenuesModule } from './modules/venues/venues.module';
@@ -19,6 +21,8 @@ import { AdminModule } from './modules/admin/admin.module';
     EnvModule,
     PrismaModule,
     HealthModule,
+    RateLimitModule,
+    SchedulerModule,
     // Features
     AuthModule,
     UsersModule,

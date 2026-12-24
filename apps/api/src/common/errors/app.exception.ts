@@ -1,3 +1,4 @@
+import type { ErrorCode } from '@courtbook/shared';
 import { HttpException, HttpStatus } from '@nestjs/common';
 
 /**
@@ -6,7 +7,7 @@ import { HttpException, HttpStatus } from '@nestjs/common';
  */
 export class AppException extends HttpException {
   constructor(
-    readonly code: string,
+    readonly code: ErrorCode,
     message: string,
     status: HttpStatus,
     readonly details: Record<string, unknown> = {},

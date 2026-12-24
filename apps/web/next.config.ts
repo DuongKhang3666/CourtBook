@@ -11,6 +11,9 @@ const apiUrl = process.env.API_URL ?? 'http://localhost:4000';
 
 const nextConfig: NextConfig = {
   turbopack: { root: repoRoot },
+  // Both stop `next dev` from writing AGENTS.md, which would show up as an untracked file
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   // The browser calls the API on the web origin, so auth cookies are first-party (spec section 9).
   // Rewrites are fixed at build time: set API_URL before `next build`.
   async rewrites() {

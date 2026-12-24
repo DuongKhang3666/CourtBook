@@ -1,8 +1,8 @@
-import type { Sport, VenueCard as Venue } from '@courtbook/shared';
+import type { VenueCard as Venue } from '@courtbook/shared';
 import Link from 'next/link';
 import { venueHref } from '@/lib/booking/params';
 import { formatDate, formatMinute, formatMoney } from '@/lib/format';
-import { SPORT_BACKGROUNDS } from '@/lib/venues/sports';
+import { SPORT_BACKGROUNDS, SPORT_LABELS } from '@/lib/venues/sports';
 import { SportTags } from './sport-tags';
 import { VenueImage } from './venue-image';
 
@@ -13,22 +13,15 @@ import { VenueImage } from './venue-image';
 export function VenueCard({
   venue,
   date,
-  sport,
   eagerImage = false,
 }: {
   venue: Venue;
   /** The searched date. The free times belong to it */
   date?: string;
-  /** The searched sport, if any */
-  sport?: Sport;
   eagerImage?: boolean;
 }) {
-  // With a sport filter the API gives only times of that sport. Without one, the data does not say
-  // which sport of a two-sport venue is free: neither court color would be honest, so outlined only
-  const slotSport = sport ?? (venue.sports.length === 1 ? venue.sports[0] : undefined);
-  const slotColor = slotSport
-    ? `text-line ${SPORT_BACKGROUNDS[slotSport]}`
-    : 'border border-ink text-ink';
+  // Court colors tell the sports apart. Where a venue has both, the cell also says it in words
+  const twoSports = venue.sports.length > 1;
 
   return (
     // `relative`: the link on the name is stretched over the whole card
@@ -82,11 +75,19 @@ export function VenueCard({
                     startMinute: slot.startMinute,
                   })}
                   prefetch={false}
-                  aria-label={`${formatMinute(slot.startMinute)}, ${formatDate(date)}, ${venue.name}`}
+                  aria-label={[
+                    formatMinute(slot.startMinute),
+                    twoSports && SPORT_LABELS[slot.sport],
+                    formatDate(date),
+                    venue.name,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
                   // `relative` lifts it above the stretched link of the card
-                  className={`type-numeric relative flex min-h-11 items-center justify-center hover:underline focus-visible:z-10 ${slotColor}`}
+                  className={`text-line relative flex h-full min-h-11 flex-col items-center justify-center hover:underline focus-visible:z-10 ${SPORT_BACKGROUNDS[slot.sport]}`}
                 >
-                  {formatMinute(slot.startMinute)}
+                  <span className="type-numeric">{formatMinute(slot.startMinute)}</span>
+                  {twoSports && <span className="type-caption">{SPORT_LABELS[slot.sport]}</span>}
                 </Link>
               </li>
             ))}

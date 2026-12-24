@@ -1,4 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
+import { databaseSocket } from './database-socket';
 
 /**
  * The only way this app connects to PostgreSQL: every session runs in UTC.
@@ -11,7 +12,11 @@ import { PrismaPg } from '@prisma/adapter-pg';
  * (Neon, PgBouncer) gives each transaction any server connection.
  */
 export function createAdapter(databaseUrl: string, connectionTimeoutMillis: number) {
-  return new PrismaPg({ ...utcConnection(databaseUrl), connectionTimeoutMillis });
+  return new PrismaPg({
+    ...utcConnection(databaseUrl),
+    connectionTimeoutMillis,
+    stream: databaseSocket, // lets network errors be told apart from those of other calls
+  });
 }
 
 function utcConnection(databaseUrl: string) {

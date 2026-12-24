@@ -14,7 +14,13 @@ describe('isDatabaseUnavailable', () => {
     new Error('timeout exceeded when trying to connect'),
     new Error('Connection terminated due to connection timeout'),
     new Error('Connection terminated unexpectedly'),
+    // The connection broke in the middle of a transaction, and the next query used it
+    new Error('Client has encountered a connection error and is not queryable'),
     prismaError('P1001'),
+    // What the adapter cannot translate keeps the socket code of Node
+    prismaError('ECONNREFUSED'),
+    prismaError('EADDRINUSE'),
+    prismaError('EHOSTUNREACH'),
     prismaError('P1017'),
     prismaError('P2037'),
     prismaError('P2028', 'Transaction API error: Unable to start a transaction in the given time.'),
@@ -46,6 +52,9 @@ describe('isDatabaseUnavailable', () => {
       originalCode: '08P01',
       originalMessage: 'bind message supplies 1 parameters, but prepared statement requires 2',
     }),
+    // The same socket codes outside Prisma: an outgoing HTTP call, not the database
+    Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:443'), { code: 'ECONNREFUSED' }),
+    new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }),
     'timeout exceeded when trying to connect',
     undefined,
   ])('is false for %s', (error) => {

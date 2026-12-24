@@ -518,3 +518,15 @@ it('limits how often one address can try', async () => {
     await limited.close();
   }
 });
+
+it('documents every booking endpoint in Swagger', async () => {
+  const { paths } = (await api(app).get('docs-json').expect(200)).body;
+
+  expect(paths).toMatchObject({
+    '/api/v1/venues/{id}/availability': { get: expect.anything() },
+    '/api/v1/bookings/quote': { post: expect.anything() },
+    '/api/v1/bookings': { post: expect.anything() },
+    '/api/v1/bookings/{id}': { get: expect.anything() },
+    '/api/v1/me/bookings': { get: expect.anything() },
+  });
+});

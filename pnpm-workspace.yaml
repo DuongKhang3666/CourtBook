@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+
+# pnpm 10 does not run install scripts unless listed here
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - prisma
+
+# Optional native speedups and notices that are not needed
+ignoredBuiltDependencies:
+  - '@parcel/watcher'
+  - cpu-features
+  - protobufjs
+  - ssh2

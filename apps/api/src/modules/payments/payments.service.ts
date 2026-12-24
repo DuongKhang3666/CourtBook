@@ -1,4 +1,9 @@
-import { BookingStatus, type CreatePaymentResponse } from '@courtbook/shared';
+import {
+  BookingStatus,
+  vnpayCallbackSchema,
+  type CreatePaymentResponse,
+  type VnpayReturnResponse,
+} from '@courtbook/shared';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ENV, type Env } from '../../common/config/env';
 import { AppException } from '../../common/errors/app.exception';
@@ -7,7 +12,7 @@ import { foundOrThrow } from '../auth/ownership';
 import { refused } from '../bookings/booking-errors';
 import { statusAt } from '../bookings/booking-rules';
 import { bookingTransaction, lockBooking } from '../bookings/booking-transaction';
-import { paymentUrlOf, vnpayConfigOf } from './vnpay';
+import { isPaid, paymentUrlOf, readVnpayQuery, vnpayConfigOf } from './vnpay';
 
 /**
  * No link in the last minute of a hold. Choosing a bank, typing the card and the OTP takes longer
@@ -73,5 +78,28 @@ export class PaymentsService {
         expiresAt: expiresAt.toISOString(),
       };
     });
+  }
+
+  /**
+   * For the page the browser returns to. It only reads: the customer can open this address again
+   * at any time, and the IPN may come before or after it.
+   */
+  async readReturn(rawQuery: string): Promise<VnpayReturnResponse> {
+    const { payload, isSigned } = readVnpayQuery(rawQuery, vnpayConfigOf(this.env).hashSecret);
+    const callback = vnpayCallbackSchema.safeParse(payload);
+    if (!isSigned || !callback.success) {
+      return { signatureValid: isSigned, reportedSuccess: false, bookingId: null, txnRef: null };
+    }
+    const txnRef = callback.data.vnp_TxnRef;
+    const payment = await this.prisma.payment.findUnique({
+      where: { txnRef },
+      select: { bookingId: true },
+    });
+    return {
+      signatureValid: true,
+      reportedSuccess: isPaid(callback.data),
+      bookingId: payment?.bookingId ?? null,
+      txnRef,
+    };
   }
 }

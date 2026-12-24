@@ -3,7 +3,7 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import type { Env } from '../../common/config/env';
 import { AppException } from '../../common/errors/app.exception';
 import { vietnamTimestampOf } from '../availability/vietnam-time';
-import { signatureOf } from './vnpay-signature';
+import { hasValidSignature, signatureOf } from './vnpay-signature';
 
 const logger = new Logger('VNPay');
 
@@ -76,3 +76,19 @@ function vnpayAddressOf(ipAddress: string): string {
 /** Both codes must be 00. One of them alone also occurs when the money did not arrive. */
 export const isPaid = (callback: VnpayCallback) =>
   callback.vnp_ResponseCode === '00' && callback.vnp_TransactionStatus === '00';
+
+export type VnpayQuery = {
+  /** Every `vnp_` parameter as it arrived. Not checked: only trust it when `isSigned`. */
+  payload: Record<string, string>;
+  isSigned: boolean;
+};
+
+/** Reads the query that VNPay adds to the IPN and to the return URL. */
+export function readVnpayQuery(rawQuery: string, hashSecret: string): VnpayQuery {
+  // Not `request.query`: there a repeated parameter becomes an array, and `a[b]=1` an object
+  const params = new URLSearchParams(rawQuery);
+  return {
+    payload: Object.fromEntries([...params].filter(([name]) => name.startsWith('vnp_'))),
+    isSigned: hasValidSignature(params, hashSecret),
+  };
+}

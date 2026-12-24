@@ -1,4 +1,8 @@
 import { createHmac } from 'node:crypto';
+import request from 'supertest';
+import { PrismaService } from '../../src/common/prisma/prisma.service';
+import type { Prisma } from '../../src/generated/prisma/client';
+import { createBooking, type TestApp } from '../catalog/helpers';
 
 /** Invented values: tests never talk to VNPay and need no real secret. */
 export const vnpayEnv = {
@@ -47,3 +51,43 @@ export function signedQuery(
     .join('&');
   return `${data}&vnp_SecureHash=${createHmac('sha512', secret).update(data).digest('hex')}`;
 }
+
+/** Calls the IPN like the server of VNPay does: no cookie, no Origin, the query as it is. */
+export const callIpn = (app: TestApp, query: string) =>
+  request(app.getHttpServer()).get(`/api/v1/payments/vnpay/ipn?${query}`);
+
+export const openReturn = (app: TestApp, query: string) =>
+  request(app.getHttpServer()).get(`/api/v1/payments/vnpay/return?${query}`);
+
+let sequence = 0;
+
+/** A booking of 18:00-19:00 with one unpaid payment, straight to the database. */
+export async function createUnpaid(
+  app: TestApp,
+  who: { courtId: string; userId: string },
+  date: string,
+  overrides: Partial<Prisma.BookingUncheckedCreateInput> = {},
+) {
+  const booking = await createBooking(app, who, date, 1080, 1140, {
+    status: 'PENDING_PAYMENT',
+    holdExpiresAt: new Date(Date.now() + 10 * 60_000),
+    totalAmount: 160_000,
+    depositAmount: 48_000,
+    ...overrides,
+  });
+  return { booking, payment: await addPayment(app, booking) };
+}
+
+export const addPayment = (
+  app: TestApp,
+  booking: { id: string; depositAmount: number },
+  overrides: Partial<Prisma.PaymentUncheckedCreateInput> = {},
+) =>
+  app.get(PrismaService).payment.create({
+    data: {
+      bookingId: booking.id,
+      txnRef: `TEST${++sequence}`,
+      amount: booking.depositAmount,
+      ...overrides,
+    },
+  });

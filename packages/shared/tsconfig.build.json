@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    // No Node.js types: this code also runs in the browser
+    "types": []
+  },
+  "include": ["src"]
+}

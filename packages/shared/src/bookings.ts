@@ -1,0 +1,134 @@
+import { z } from 'zod';
+import { MAX_BOOKING_MINUTES, MIN_BOOKING_MINUTES } from './constants';
+import {
+  BookingStatus,
+  bookingSourceSchema,
+  bookingStatusSchema,
+  paymentStatusSchema,
+} from './enums';
+import {
+  dateSchema,
+  idSchema,
+  instantSchema,
+  minuteSchema,
+  moneySchema,
+  noteSchema,
+  optionalQuery,
+  pageQuerySchema,
+  pageSchema,
+} from './fields';
+import { courtSchema, slotSchema } from './venues';
+
+/**
+ * A time range on one day in Vietnam. Requests use a date and minutes instead of two timestamps,
+ * so a range can never cross midnight and clients do not have to convert time zones.
+ */
+export const dayRangeSchema = z.object({
+  date: dateSchema,
+  startMinute: minuteSchema,
+  endMinute: minuteSchema,
+});
+
+/** For `.refine()`: 1 to 4 hours. It also rejects ranges that end before they start. */
+export const isBookingLengthValid = (range: { startMinute: number; endMinute: number }) => {
+  const length = range.endMinute - range.startMinute;
+  return length >= MIN_BOOKING_MINUTES && length <= MAX_BOOKING_MINUTES;
+};
+export const bookingLengthError = {
+  path: ['endMinute'],
+  error: 'Mỗi lần đặt dài từ 1 đến 4 giờ.',
+};
+
+/** POST /bookings/quote */
+export const quoteRequestSchema = dayRangeSchema
+  .extend({ courtId: idSchema })
+  .refine(isBookingLengthValid, bookingLengthError);
+export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
+
+export const quoteResponseSchema = z.object({
+  courtId: idSchema,
+  startAt: instantSchema,
+  endAt: instantSchema,
+  slots: z.array(slotSchema.pick({ startMinute: true }).extend({ price: moneySchema })),
+  totalAmount: moneySchema,
+});
+export type QuoteResponse = z.infer<typeof quoteResponseSchema>;
+
+/**
+ * POST /bookings. There is no amount on purpose: the API calculates the price itself.
+ * The customer name and phone come from the account.
+ */
+export const createBookingRequestSchema = dayRangeSchema
+  .extend({ courtId: idSchema, note: noteSchema.optional() })
+  .refine(isBookingLengthValid, bookingLengthError);
+export type CreateBookingRequest = z.infer<typeof createBookingRequestSchema>;
+
+/** One payment attempt, as shown to the customer. */
+export const bookingPaymentSchema = z.object({
+  id: idSchema,
+  txnRef: z.string(),
+  status: paymentStatusSchema,
+  amount: moneySchema,
+  refundAmount: moneySchema,
+  createdAt: instantSchema,
+  paidAt: instantSchema.nullable(),
+  refundedAt: instantSchema.nullable(),
+});
+export type BookingPayment = z.infer<typeof bookingPaymentSchema>;
+
+/** A booking as its customer sees it: create, detail, cancel and "my bookings". */
+export const bookingSchema = z.object({
+  id: idSchema,
+  code: z.string(),
+  status: bookingStatusSchema,
+  source: bookingSourceSchema,
+  startAt: instantSchema,
+  endAt: instantSchema,
+  totalAmount: moneySchema,
+  holdExpiresAt: instantSchema.nullable(),
+  note: z.string().nullable(),
+  cancelledAt: instantSchema.nullable(),
+  cancelReason: z.string().nullable(),
+  createdAt: instantSchema,
+  venue: z.object({
+    id: idSchema,
+    slug: z.string(),
+    name: z.string(),
+    address: z.string(),
+    district: z.string(),
+    city: z.string(),
+    phone: z.string(),
+  }),
+  court: courtSchema,
+  /** Newest first. A customer can retry, so one booking may have several attempts. */
+  payments: z.array(bookingPaymentSchema),
+  /** What the customer gets back by cancelling now. Null when cancelling is not possible. */
+  cancellation: z
+    .object({ refundPercent: z.int().min(0).max(100), refundAmount: moneySchema })
+    .nullable(),
+  /** The hold countdown uses this clock, because the one on the device may be wrong. */
+  serverTime: instantSchema,
+});
+export type Booking = z.infer<typeof bookingSchema>;
+
+/** Tabs of the "my bookings" page and the statuses each one shows. */
+export const bookingTabSchema = z.enum(['UPCOMING', 'PLAYED', 'CANCELLED']);
+export type BookingTab = z.infer<typeof bookingTabSchema>;
+export const BOOKING_TAB_STATUSES = {
+  UPCOMING: [BookingStatus.PENDING_PAYMENT, BookingStatus.CONFIRMED],
+  PLAYED: [BookingStatus.COMPLETED, BookingStatus.NO_SHOW],
+  CANCELLED: [BookingStatus.CANCELLED, BookingStatus.EXPIRED],
+} as const satisfies Record<BookingTab, readonly BookingStatus[]>;
+
+/** GET /me/bookings. Without `tab` it returns every booking. */
+export const myBookingsQuerySchema = pageQuerySchema.extend({
+  tab: optionalQuery(bookingTabSchema),
+});
+export type MyBookingsQuery = z.infer<typeof myBookingsQuerySchema>;
+
+export const myBookingsResponseSchema = pageSchema(bookingSchema);
+export type MyBookingsResponse = z.infer<typeof myBookingsResponseSchema>;
+
+/** POST /bookings/:id/cancel, for the customer and the venue owner. */
+export const cancelBookingRequestSchema = z.object({ reason: noteSchema.optional() });
+export type CancelBookingRequest = z.infer<typeof cancelBookingRequestSchema>;

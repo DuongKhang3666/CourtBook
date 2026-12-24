@@ -1,0 +1,181 @@
+import { z } from 'zod';
+import { bookingLengthError, dayRangeSchema, isBookingLengthValid } from './bookings';
+import {
+  bookingSourceSchema,
+  bookingStatusSchema,
+  dayTypeSchema,
+  sportSchema,
+  venueStatusSchema,
+} from './enums';
+import {
+  dateRangeError,
+  dateSchema,
+  idSchema,
+  instantSchema,
+  isDateRangeValid,
+  isMinuteRangeValid,
+  minuteRangeError,
+  minuteSchema,
+  moneySchema,
+  noteSchema,
+  phoneSchema,
+  pricePerHourSchema,
+  textSchema,
+} from './fields';
+import { courtSchema, venueDetailSchema } from './venues';
+
+// Venue
+
+// No `.default()` here: the PATCH schema below would apply it too and overwrite saved data
+const venueFields = z.object({
+  name: textSchema(100),
+  description: z.string().trim().max(2000, 'Tối đa 2000 ký tự.').optional(),
+  address: textSchema(200),
+  district: textSchema(100),
+  city: textSchema(100),
+  phone: phoneSchema,
+  openMinute: minuteSchema,
+  closeMinute: minuteSchema,
+  /** In display order. Only http(s), so a link can never run a script. */
+  imageUrls: z
+    .array(z.url({ protocol: /^https?$/, error: 'Đường dẫn ảnh không hợp lệ.' }).max(2000))
+    .max(10, 'Tối đa 10 ảnh.')
+    .optional(),
+});
+
+const openingHoursError = {
+  path: ['closeMinute'],
+  error: 'Giờ đóng cửa phải sau giờ mở cửa.',
+};
+
+/** POST /owner/venues. The API creates the slug and sets the status to PENDING_APPROVAL. */
+export const createVenueRequestSchema = venueFields.refine(
+  (venue) => venue.openMinute < venue.closeMinute,
+  openingHoursError,
+);
+export type CreateVenueRequest = z.infer<typeof createVenueRequestSchema>;
+
+/**
+ * PATCH /owner/venues/:id. Only the sent fields change.
+ * When just one of openMinute/closeMinute is sent, the API must compare it with the saved one.
+ */
+export const updateVenueRequestSchema = venueFields
+  .partial()
+  .refine(
+    ({ openMinute, closeMinute }) =>
+      openMinute === undefined || closeMinute === undefined || openMinute < closeMinute,
+    openingHoursError,
+  );
+export type UpdateVenueRequest = z.infer<typeof updateVenueRequestSchema>;
+
+// Price rules
+
+export const priceRuleSchema = z.object({
+  dayType: dayTypeSchema,
+  startMinute: minuteSchema,
+  endMinute: minuteSchema,
+  pricePerHour: pricePerHourSchema,
+});
+export type PriceRule = z.infer<typeof priceRuleSchema>;
+
+/** Two rules clash when they share a day type and some time. Touching rules are fine. */
+const hasNoOverlap = (rules: PriceRule[]) =>
+  rules.every((a, index) =>
+    rules
+      .slice(index + 1)
+      .every(
+        (b) =>
+          a.dayType !== b.dayType || a.endMinute <= b.startMinute || b.endMinute <= a.startMinute,
+      ),
+  );
+
+/** PUT /owner/courts/:id/price-rules. Replaces all rules of the court. */
+export const replacePriceRulesRequestSchema = z.object({
+  rules: z
+    .array(priceRuleSchema.refine(isMinuteRangeValid, minuteRangeError))
+    // 48 slots per day and 2 day types: more rules than this must overlap
+    .max(96, 'Quá nhiều khung giá.')
+    .refine(hasNoOverlap, 'Các khung giá đang chồng giờ nhau.'),
+});
+export type ReplacePriceRulesRequest = z.infer<typeof replacePriceRulesRequestSchema>;
+
+// Court
+
+/** POST /owner/venues/:id/courts */
+export const createCourtRequestSchema = z.object({ name: textSchema(100), sport: sportSchema });
+export type CreateCourtRequest = z.infer<typeof createCourtRequestSchema>;
+
+/** PATCH /owner/courts/:id. Courts are switched off with `isActive`, never deleted. */
+export const updateCourtRequestSchema = createCourtRequestSchema
+  .extend({ isActive: z.boolean() })
+  .partial();
+export type UpdateCourtRequest = z.infer<typeof updateCourtRequestSchema>;
+
+/** Response of the court and price rule endpoints. */
+export const ownerCourtSchema = courtSchema.extend({
+  isActive: z.boolean(),
+  priceRules: z.array(priceRuleSchema),
+});
+export type OwnerCourt = z.infer<typeof ownerCourtSchema>;
+
+/** Response of the venue endpoints. Unlike the public detail, it includes inactive courts. */
+export const ownerVenueSchema = venueDetailSchema.extend({
+  status: venueStatusSchema,
+  rejectionReason: z.string().nullable(),
+  courts: z.array(ownerCourtSchema),
+});
+export type OwnerVenue = z.infer<typeof ownerVenueSchema>;
+
+// Calendar and bookings at the counter
+
+/** A booking as the venue owner sees it. Contains customer data: never use it in a public route. */
+export const ownerBookingSchema = z.object({
+  id: idSchema,
+  code: z.string(),
+  courtId: idSchema,
+  source: bookingSourceSchema,
+  status: bookingStatusSchema,
+  startAt: instantSchema,
+  endAt: instantSchema,
+  totalAmount: moneySchema,
+  holdExpiresAt: instantSchema.nullable(),
+  /** Null for BLOCK. */
+  customerName: z.string().nullable(),
+  customerPhone: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type OwnerBooking = z.infer<typeof ownerBookingSchema>;
+
+/** GET /owner/venues/:id/calendar. Both dates are included. */
+export const calendarQuerySchema = z
+  .object({ from: dateSchema, to: dateSchema })
+  .refine(isDateRangeValid, dateRangeError);
+export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
+
+export const calendarResponseSchema = z.object({
+  venueId: idSchema,
+  from: dateSchema,
+  to: dateSchema,
+  openMinute: minuteSchema,
+  closeMinute: minuteSchema,
+  courts: z.array(courtSchema.extend({ isActive: z.boolean() })),
+  /** Only bookings that occupy a court. CANCELLED and EXPIRED ones are left out. */
+  bookings: z.array(ownerBookingSchema),
+});
+export type CalendarResponse = z.infer<typeof calendarResponseSchema>;
+
+/** POST /owner/courts/:id/walk-ins. The API calculates the price, as for online bookings. */
+export const createWalkInRequestSchema = dayRangeSchema
+  .extend({
+    customerName: textSchema(100),
+    customerPhone: phoneSchema.optional(),
+    note: noteSchema.optional(),
+  })
+  .refine(isBookingLengthValid, bookingLengthError);
+export type CreateWalkInRequest = z.infer<typeof createWalkInRequestSchema>;
+
+/** POST /owner/courts/:id/blocks. The 1-4 hour limit is for bookings, repairs can take all day. */
+export const createBlockRequestSchema = dayRangeSchema
+  .extend({ note: noteSchema.optional() })
+  .refine(isMinuteRangeValid, minuteRangeError);
+export type CreateBlockRequest = z.infer<typeof createBlockRequestSchema>;

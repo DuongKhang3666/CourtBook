@@ -4,11 +4,12 @@
     // CommonJS output so that Jest, NestJS and Next.js can all load it without extra setup
     "module": "nodenext",
     "moduleResolution": "nodenext",
+    "isolatedModules": true,
     "declaration": true,
     "sourceMap": true,
-    "rootDir": "src",
+    "rootDir": ".",
     "outDir": "dist",
-    "types": []
+    "types": ["jest"]
   },
-  "include": ["src"]
+  "include": ["src", "test"]
 }

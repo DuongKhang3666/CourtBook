@@ -1,0 +1,96 @@
+import { z } from 'zod';
+import {
+  PaymentStatus,
+  bookingStatusSchema,
+  paymentStatusSchema,
+  venueStatusSchema,
+} from './enums';
+import {
+  idSchema,
+  instantSchema,
+  moneySchema,
+  optionalQuery,
+  pageQuerySchema,
+  pageSchema,
+  textSchema,
+} from './fields';
+
+/** Contact details for the admin tables. */
+const contactSchema = z.object({
+  id: idSchema,
+  fullName: z.string(),
+  email: z.string(),
+  phone: z.string(),
+});
+
+/** GET /admin/venues. Without `status` it returns every venue. */
+export const adminVenueListQuerySchema = pageQuerySchema.extend({
+  status: optionalQuery(venueStatusSchema),
+});
+export type AdminVenueListQuery = z.infer<typeof adminVenueListQuerySchema>;
+
+/** Also the response of approve and reject. Approve has no request body. */
+export const adminVenueSchema = z.object({
+  id: idSchema,
+  slug: z.string(),
+  name: z.string(),
+  address: z.string(),
+  district: z.string(),
+  city: z.string(),
+  phone: z.string(),
+  status: venueStatusSchema,
+  rejectionReason: z.string().nullable(),
+  createdAt: instantSchema,
+  owner: contactSchema,
+});
+export type AdminVenue = z.infer<typeof adminVenueSchema>;
+
+export const adminVenueListResponseSchema = pageSchema(adminVenueSchema);
+export type AdminVenueListResponse = z.infer<typeof adminVenueListResponseSchema>;
+
+/** POST /admin/venues/:id/reject. The owner needs the reason to fix the venue. */
+export const rejectVenueRequestSchema = z.object({ reason: textSchema(500) });
+export type RejectVenueRequest = z.infer<typeof rejectVenueRequestSchema>;
+
+/** Route parameter of POST /admin/refunds/:paymentId/complete, which has no request body. */
+export const paymentIdParamSchema = z.object({ paymentId: idSchema });
+
+/** The only payment statuses that belong on the refund page. */
+export const refundStatusSchema = paymentStatusSchema.extract([
+  PaymentStatus.REFUND_PENDING,
+  PaymentStatus.REFUNDED,
+]);
+export type RefundStatus = z.infer<typeof refundStatusSchema>;
+
+/** GET /admin/refunds. Without `status` it returns both. */
+export const adminRefundListQuerySchema = pageQuerySchema.extend({
+  status: optionalQuery(refundStatusSchema),
+});
+export type AdminRefundListQuery = z.infer<typeof adminRefundListQuerySchema>;
+
+/** Also the response of complete. */
+export const adminRefundSchema = z.object({
+  paymentId: idSchema,
+  txnRef: z.string(),
+  /** Transaction number at VNPay, needed to look the payment up there. */
+  providerTxnNo: z.string().nullable(),
+  status: refundStatusSchema,
+  amount: moneySchema,
+  refundAmount: moneySchema,
+  paidAt: instantSchema.nullable(),
+  refundedAt: instantSchema.nullable(),
+  booking: z.object({
+    id: idSchema,
+    code: z.string(),
+    status: bookingStatusSchema,
+    startAt: instantSchema,
+    endAt: instantSchema,
+    venueName: z.string(),
+    courtName: z.string(),
+  }),
+  customer: contactSchema,
+});
+export type AdminRefund = z.infer<typeof adminRefundSchema>;
+
+export const adminRefundListResponseSchema = pageSchema(adminRefundSchema);
+export type AdminRefundListResponse = z.infer<typeof adminRefundListResponseSchema>;

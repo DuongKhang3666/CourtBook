@@ -12,6 +12,7 @@ import {
   waitUntilReady,
   WEB_PORT,
   WEB_URL,
+  VNPAY,
 } from './stack';
 
 const webRoot = resolve(__dirname, '..');
@@ -44,6 +45,11 @@ export default async function globalSetup() {
       // All tests share one IP address. The limits have their own tests in the API.
       RATE_LIMIT_ENABLED: 'false',
       SCHEDULER_ENABLED: 'false',
+      // Never the real ones of .env: the tests sign VNPay's answers themselves
+      VNP_TMN_CODE: VNPAY.tmnCode,
+      VNP_HASH_SECRET: VNPAY.hashSecret,
+      VNP_PAY_URL: VNPAY.payUrl,
+      VNP_RETURN_URL: `${WEB_URL}/payment/result`,
     } as const;
 
     // The demo venues. The seed treats every database as a remote one when NODE_ENV is production.

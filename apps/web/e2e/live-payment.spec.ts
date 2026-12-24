@@ -1,0 +1,152 @@
+// Paying and cancelling against the real API and database. Only VNPay itself is stood in for: its
+// page is a blank one, and the tests sign what it would send to the browser and to the API.
+import { createHmac } from 'node:crypto';
+import { expect, type Page } from '@playwright/test';
+import { daysFromToday } from './booking-mocks';
+import { endHolds } from './database';
+import { signUp } from './helpers';
+import { holdButton, test, type LiveCourt } from './live-booking';
+import { API_URL, VNPAY, WEB_URL } from './stack';
+
+const date = daysFromToday(3);
+
+/** Signs as VNPay does (and as the API checks): sorted, encoded like a form, HMAC-SHA512. */
+function signed(fields: Record<string, string>) {
+  const params = new URLSearchParams(fields);
+  params.sort();
+  const hash = createHmac('sha512', VNPAY.hashSecret).update(params.toString()).digest('hex');
+  params.set('vnp_SecureHash', hash);
+  return params.toString();
+}
+
+/** What VNPay reports about the payment that `paymentUrl` asked for. */
+function answerOf(paymentUrl: string, code = '00') {
+  const asked = new URL(paymentUrl).searchParams;
+  return signed({
+    vnp_TmnCode: VNPAY.tmnCode,
+    vnp_TxnRef: asked.get('vnp_TxnRef')!,
+    vnp_Amount: asked.get('vnp_Amount')!,
+    vnp_OrderInfo: asked.get('vnp_OrderInfo')!,
+    vnp_ResponseCode: code,
+    vnp_TransactionStatus: code === '00' ? '00' : '02',
+    vnp_TransactionNo: '14000001',
+    vnp_BankCode: 'NCB',
+  });
+}
+
+async function callIpn(page: Page, query: string) {
+  // VNPay calls the API itself, not through the web server
+  const response = await page.request.get(`${API_URL}/api/v1/payments/vnpay/ipn?${query}`);
+  expect(await response.json()).toMatchObject({ RspCode: '00' });
+}
+
+async function hold(page: Page, court: LiveCourt, times: string) {
+  await page.goto(court.path(date, times));
+  await holdButton(page).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Đã giữ chỗ');
+  return page.url().split('/checkout/')[1]!;
+}
+
+/** Presses the button and returns the address the browser was sent to. */
+async function leaveForVnpay(page: Page, name = 'Thanh toán cọc 36.000đ') {
+  await page.route(`${VNPAY.payUrl}*`, (route) =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>VNPay</h1>' }),
+  );
+  await page.getByRole('button', { name }).click();
+  await page.waitForURL(`${VNPAY.payUrl}*`);
+  return page.url();
+}
+
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const main = (page: Page) => page.getByRole('main');
+
+test('pay the deposit, see it confirmed by the IPN, then cancel', async ({
+  page,
+  context,
+  court,
+}) => {
+  await signUp(context);
+  const id = await hold(page, court, '&start=18:00&end=19:00');
+  const paymentUrl = await leaveForVnpay(page);
+  expect(new URL(paymentUrl).searchParams.get('vnp_Amount')).toBe('3600000');
+  const answer = answerOf(paymentUrl);
+
+  // The browser is back before VNPay has told the server
+  await page.goto(`${WEB_URL}/payment/result?${answer}`);
+  await expect(heading(page)).toHaveText('Đang xác nhận thanh toán');
+  await expect(page).toHaveURL(new RegExp(`/payment/result\\?booking=${id}&txn=\\w+&paid=1$`));
+  await expect(main(page)).not.toContainText('Đã đặt sân');
+
+  await callIpn(page, answer);
+  await expect(heading(page)).toHaveText('Đã đặt sân');
+  await expect(main(page)).toContainText('Còn trả tại sân 84.000đ.');
+
+  await page.getByRole('link', { name: 'Xem đơn' }).click();
+  await expect(main(page)).toContainText('Đã trả cọc 36.000đ.');
+  await page.getByRole('button', { name: 'Hủy đơn', exact: true }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Hủy đơn, nhận lại 36.000đ' })
+    .click();
+  await expect(main(page)).toContainText('Đã hủy đơn. Bạn được hoàn 36.000đ.');
+  await expect(main(page)).toContainText('Chờ hoàn 36.000đ.');
+
+  await page.goto('/me/bookings?tab=cancelled');
+  await expect(page.getByRole('article')).toContainText('Chờ hoàn 36.000đ.');
+
+  // The way back from VNPay opened again later tells how the booking stands now
+  await page.goto(`/payment/result?${answer}`);
+  await expect(heading(page)).toHaveText('Đơn đã hủy');
+});
+
+test('cancel at VNPay, try again, and a changed signature is not believed', async ({
+  page,
+  context,
+  court,
+}) => {
+  await signUp(context);
+  await hold(page, court, '&start=19:00&end=20:00');
+  const first = await leaveForVnpay(page);
+  const gaveUp = answerOf(first, '24');
+
+  await page.goto(`/payment/result?${gaveUp}`);
+  await expect(heading(page)).toHaveText('Bạn đã hủy thanh toán');
+  await callIpn(page, gaveUp);
+
+  const second = await leaveForVnpay(page, 'Thanh toán lại');
+  expect(new URL(second).searchParams.get('vnp_TxnRef')).not.toBe(
+    new URL(first).searchParams.get('vnp_TxnRef'),
+  );
+  const paid = answerOf(second);
+
+  await page.goto(`/payment/result?${paid.replace('vnp_Amount=3600000', 'vnp_Amount=100')}`);
+  await expect(heading(page)).toHaveText('Đường dẫn không hợp lệ');
+
+  await callIpn(page, paid);
+  await page.goto(`/payment/result?${paid}`);
+  await expect(heading(page)).toHaveText('Đã đặt sân');
+});
+
+test('money that arrives after somebody else took the hour is promised back', async ({
+  page,
+  context,
+  browser,
+  court,
+}) => {
+  const account = await signUp(context);
+  await hold(page, court, '&start=20:00&end=21:00');
+  const answer = answerOf(await leaveForVnpay(page));
+  endHolds(account.email);
+
+  const other = await browser.newContext({ baseURL: WEB_URL });
+  await signUp(other);
+  await hold(await other.newPage(), court, '&start=20:00&end=21:00');
+  await other.close();
+
+  await callIpn(page, answer);
+  await page.goto(`/payment/result?${answer}`);
+  await expect(main(page)).toContainText(
+    'Tiền đến sau khi hết giờ giữ và sân đã có người đặt. Bạn sẽ được hoàn 100%.',
+  );
+  await expect(main(page)).toContainText('Chờ hoàn 36.000đ.');
+});

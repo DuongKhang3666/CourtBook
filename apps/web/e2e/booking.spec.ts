@@ -174,7 +174,11 @@ test('the button locks while sending, and a taken slot is told and cleared', asy
   });
 
   await cell(page, 'Sân 1', '18:00').click();
-  await holdButton(page).click();
+  // Twice before the page has drawn the locked button
+  await holdButton(page).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
   const sending = bar(page).getByRole('button', { name: 'Đang giữ chỗ…' });
   await expect(sending).toBeDisabled();
   await sending.click({ force: true });

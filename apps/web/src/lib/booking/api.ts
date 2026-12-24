@@ -4,14 +4,16 @@
 import {
   availabilityResponseSchema,
   bookingSchema,
+  createPaymentResponseSchema,
   myBookingsResponseSchema,
   quoteResponseSchema,
+  vnpayReturnResponseSchema,
   type Booking,
   type BookingTab,
   type CreateBookingRequest,
 } from '@courtbook/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 
 // Often enough to see a slot go, rare enough for a free server. TanStack Query pauses the timer
 // while the tab is in the background and asks again as soon as the visitor comes back.
@@ -77,11 +79,70 @@ export function useCreateBooking() {
   });
 }
 
-export function useBooking(id: string) {
+/**
+ * A new attempt to pay the deposit, then the browser leaves for VNPay. The payment link is used
+ * once and thrown away: it is not returned, so it is not kept in any cache.
+ */
+export function usePayDeposit(bookingId: string) {
+  return useMutation({
+    gcTime: 0,
+    mutationFn: async () => {
+      const { paymentUrl } = await api.request(`/bookings/${bookingId}/payments`, {
+        method: 'POST',
+        schema: createPaymentResponseSchema,
+      });
+      const url = new URL(paymentUrl);
+      // "javascript:" is a valid URL too
+      if (url.protocol !== 'https:') {
+        throw new ApiError('INVALID_RESPONSE', 'Đường dẫn thanh toán không hợp lệ.', 200);
+      }
+      window.location.assign(url);
+    },
+  });
+}
+
+/** Cancels my booking. Sending it twice is safe: the second answer is the same booking. */
+export function useCancelBooking(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api.request(`/bookings/${id}/cancel`, { method: 'POST', body: {}, schema: bookingSchema }),
+    onSuccess(booking) {
+      queryClient.setQueryData(['booking', id], booking);
+      void queryClient.invalidateQueries({ queryKey: ['my-bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['availability'] });
+    },
+  });
+}
+
+export function useBooking(
+  id: string,
+  /** Milliseconds until the next request, or false to stop asking */
+  pollEvery?: (booking: Booking) => number | false,
+) {
   return useQuery<Booking>({
     queryKey: ['booking', id],
     queryFn: ({ signal }) => api.request(`/bookings/${id}`, { schema: bookingSchema, signal }),
     refetchOnWindowFocus: 'always',
+    refetchInterval: (query) =>
+      pollEvery && query.state.data ? pollEvery(query.state.data) : false,
+  });
+}
+
+/**
+ * Asks the API what the query VNPay added to the address says. The query goes on unchanged: the
+ * signature covers it. The answer is for display only, it does not say that anybody paid.
+ */
+export function useVnpayReturn(query: string) {
+  return useQuery({
+    queryKey: ['vnpay-return', query],
+    queryFn: ({ signal }) =>
+      api.request(`/payments/vnpay/return?${query}`, {
+        schema: vnpayReturnResponseSchema,
+        signal,
+      }),
+    staleTime: Infinity,
+    gcTime: 0,
   });
 }
 

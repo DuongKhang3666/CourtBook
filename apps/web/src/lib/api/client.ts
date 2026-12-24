@@ -1,7 +1,9 @@
-// The only way the web app talks to the API. Browser only: URLs are relative (same origin, through
-// the Next.js rewrite) and the session lives in httpOnly cookies that the browser adds itself.
+// The only way the browser talks to the API. URLs are relative (same origin, through the Next.js
+// rewrite) and the session lives in httpOnly cookies that the browser adds itself. Server Components
+// read public data with lib/venues/server-api.ts instead.
 import type { z } from 'zod';
-import { ApiError, errorFromResponse, networkError } from './error';
+import { errorFromResponse, networkError } from './error';
+import { readResponse } from './response';
 
 const API_BASE = '/api/v1';
 
@@ -150,16 +152,7 @@ export function createApiClient(env: ApiClientEnvironment) {
     }
     if (!options.schema) return;
 
-    const parsed = options.schema.safeParse(await response.json().catch(() => undefined));
-    if (!parsed.success) {
-      throw new ApiError(
-        'INVALID_RESPONSE',
-        'Máy chủ trả về dữ liệu không đúng. Vui lòng thử lại.',
-        response.status,
-        { issues: parsed.error.issues },
-      );
-    }
-    return parsed.data;
+    return readResponse(response, options.schema);
   }
 
   return {

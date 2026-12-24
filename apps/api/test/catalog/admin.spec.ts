@@ -1,5 +1,8 @@
+import { PrismaPg } from '@prisma/adapter-pg';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { PrismaClient } from '../../src/generated/prisma/client';
+import { AdminVenuesService } from '../../src/modules/admin/admin-venues.service';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
 import { api, createVenue, signUp, type TestApp } from './helpers';
@@ -41,6 +44,117 @@ it('lists venues by status with the owner contact, but no password hash', async 
   expect((await asAdmin().get('admin/venues?limit=1&page=2').expect(200)).body).toMatchObject({
     total: 2,
     items: [{ status: 'ACTIVE' }],
+  });
+});
+
+describe('what the admin checks', () => {
+  const rule = (dayType: 'WEEKDAY' | 'WEEKEND', startMinute: number, pricePerHour: number) => ({
+    dayType,
+    startMinute,
+    endMinute: startMinute + 120,
+    pricePerHour,
+  });
+  const submitted = () =>
+    createVenue(app, owner.id, {
+      status: 'PENDING_APPROVAL',
+      description: 'Dòng một\nDòng hai',
+      courts: [
+        {
+          name: 'Sân 10',
+          rules: [
+            rule('WEEKEND', 1020, 200_000),
+            rule('WEEKDAY', 1140, 120_000),
+            rule('WEEKDAY', 1020, 80_000),
+          ],
+        },
+        { name: 'Sân 2', sport: 'PICKLEBALL', isActive: false, rules: [] },
+      ],
+    });
+  const expected = (venue: Awaited<ReturnType<typeof submitted>>) => {
+    const idOf = (name: string) => venue.courts.find((court) => court.name === name)!.id;
+    return {
+      description: 'Dòng một\nDòng hai',
+      // By number, and the rules by day type then time. A switched off court is listed too
+      courts: [
+        { id: idOf('Sân 2'), name: 'Sân 2', sport: 'PICKLEBALL', isActive: false, priceRules: [] },
+        {
+          id: idOf('Sân 10'),
+          name: 'Sân 10',
+          sport: 'BADMINTON',
+          isActive: true,
+          priceRules: [
+            rule('WEEKDAY', 1020, 80_000),
+            rule('WEEKDAY', 1140, 120_000),
+            rule('WEEKEND', 1020, 200_000),
+          ],
+        },
+      ],
+    };
+  };
+
+  it('has the description, every court and its prices, in the list and alone', async () => {
+    const venue = await submitted();
+
+    const detail = (await asAdmin().get(`admin/venues/${venue.id}`).expect(200)).body;
+    const list = (await asAdmin().get('admin/venues?limit=50').expect(200)).body;
+
+    expect(detail).toMatchObject({ id: venue.id, owner: { id: owner.id }, ...expected(venue) });
+    expect(list.items.find((item: { id: string }) => item.id === venue.id)).toEqual(detail);
+  });
+
+  it.each([
+    ['approve', {}],
+    ['reject', { reason: 'Thiếu ảnh' }],
+  ])('answers %s with the same data', async (action, body) => {
+    const venue = await submitted();
+
+    const decided = (
+      await asAdmin().post(`admin/venues/${venue.id}/${action}`).send(body).expect(200)
+    ).body;
+
+    expect(decided).toMatchObject(expected(venue));
+  });
+
+  it('opens a venue in any status, and only for admins', async () => {
+    const venue = await createVenue(app, owner.id, { status: 'SUSPENDED' });
+    const url = `admin/venues/${venue.id}`;
+
+    await asAdmin().get(url).expect(200);
+    await api(app, owner.cookie).get(url).expect(403);
+    await api(app).get(url).expect(401);
+    await asAdmin().get('admin/venues/1').expect(400);
+    const missing = await asAdmin()
+      .get('admin/venues/00000000-0000-4000-8000-000000000000')
+      .expect(404);
+    expect(missing.body.code).toBe('NOT_FOUND');
+  });
+
+  it('runs the same number of queries for 2 venues as for 12', async () => {
+    const client = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: container.getConnectionUri() }),
+      log: [{ emit: 'event', level: 'query' }],
+    });
+    let queries = 0;
+    client.$on('query', () => queries++);
+    const service = new AdminVenuesService(client as unknown as PrismaService);
+    const count = async () => {
+      queries = 0;
+      await service.list({ page: 1, limit: 50 });
+      return queries;
+    };
+
+    try {
+      await submitted();
+      await submitted();
+      const small = await count();
+      for (let index = 0; index < 10; index++) await submitted();
+
+      expect(await count()).toBe(small);
+      // Venues, owners, images, courts, price rules and the total
+      expect(small).toBeLessThanOrEqual(6);
+    } finally {
+      await client.$disconnect();
+    }
   });
 });
 
@@ -153,6 +267,7 @@ it('documents every catalog endpoint in Swagger', async () => {
       'patch /api/v1/owner/courts/{id}',
       'put /api/v1/owner/courts/{id}/price-rules',
       'get /api/v1/admin/venues',
+      'get /api/v1/admin/venues/{id}',
       'post /api/v1/admin/venues/{id}/approve',
       'post /api/v1/admin/venues/{id}/reject',
     ]),

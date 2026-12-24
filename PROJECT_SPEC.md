@@ -292,6 +292,7 @@ VNPay gọi lại tối đa 10 lần, cách nhau 5 phút khi nhận `01`, `04`, 
 | POST | `/owner/bookings/:id/no-show` | OWNER |
 | GET | `/owner/reports/summary?venueId=&from=&to=` | OWNER |
 | GET, POST | `/admin/venues`, `/admin/venues/:id/approve`, `/admin/venues/:id/reject` | ADMIN |
+| GET | `/admin/venues/:id` (chi tiết gồm mô tả, mọi sân và bảng giá, để duyệt) | ADMIN |
 | GET, POST | `/admin/refunds`, `/admin/refunds/:paymentId/complete` | ADMIN |
 
 **Định dạng lỗi chung:**

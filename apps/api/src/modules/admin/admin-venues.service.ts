@@ -9,23 +9,21 @@ import { AppException } from '../../common/errors/app.exception';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { foundOrThrow } from '../auth/ownership';
-import { sortCourts } from '../courts/court.mapper';
-import { imageQuery } from '../venues/venue.mapper';
+import { ownerVenueInclude, toOwnerVenue } from '../venues/venue.mapper';
 
+// What the owner sees of the venue, plus who the owner is
 const adminVenueInclude = {
+  ...ownerVenueInclude,
   // Listed one by one: the password hash must never be loaded here
   owner: { select: { id: true, fullName: true, email: true, phone: true } },
-  images: imageQuery,
-  courts: { where: { isActive: true }, select: { id: true, name: true, sport: true } },
 } satisfies Prisma.VenueInclude;
 
 type AdminVenueRow = Prisma.VenueGetPayload<{ include: typeof adminVenueInclude }>;
 
 const toAdminVenue = (venue: AdminVenueRow): AdminVenue => ({
-  ...venue,
+  ...toOwnerVenue(venue),
   createdAt: venue.createdAt.toISOString(),
-  imageUrls: venue.images.map((image) => image.url),
-  courts: sortCourts(venue.courts),
+  owner: venue.owner,
 });
 
 @Injectable()
@@ -48,6 +46,16 @@ export class AdminVenuesService {
     return { items: rows.map(toAdminVenue), page, limit, total };
   }
 
+  async detail(id: string): Promise<AdminVenue> {
+    return toAdminVenue(await this.load(id));
+  }
+
+  private async load(id: string): Promise<AdminVenueRow> {
+    return foundOrThrow(
+      await this.prisma.venue.findUnique({ where: { id }, include: adminVenueInclude }),
+    );
+  }
+
   approve(id: string): Promise<AdminVenue> {
     return this.decide(id, { status: 'ACTIVE', rejectionReason: null });
   }
@@ -63,9 +71,7 @@ export class AdminVenuesService {
       where: { id, status: 'PENDING_APPROVAL' },
       data,
     });
-    const venue = foundOrThrow(
-      await this.prisma.venue.findUnique({ where: { id }, include: adminVenueInclude }),
-    );
+    const venue = await this.load(id);
     if (count === 0) {
       throw new AppException(
         'INVALID_STATUS',

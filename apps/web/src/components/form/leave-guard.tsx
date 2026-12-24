@@ -25,7 +25,8 @@ export function LeaveGuard({ when, onLeave }: { when: boolean; onLeave: () => vo
       if (url.origin !== origin || (url.pathname === pathname && url.search === search)) return;
       // Before Next's <Link> sees it: it does nothing for a prevented click
       event.preventDefault();
-      event.stopPropagation();
+      // Also keeps a second form of the same page from asking the same question
+      event.stopImmediatePropagation();
       setTarget(url.pathname + url.search + url.hash);
     };
     window.addEventListener('beforeunload', beforeUnload);

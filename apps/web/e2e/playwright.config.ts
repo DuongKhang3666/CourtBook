@@ -12,6 +12,8 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   // A test that passes only the second time is a bug in the app or in the test
   retries: 0,
+  // Many browsers share one machine with both servers, so an answer may need more than 5 seconds
+  expect: { timeout: 10_000 },
   // "coverage" is already ignored by Git, ESLint and Prettier
   outputDir: resolve(__dirname, '../coverage/e2e'),
   reporter: 'list',

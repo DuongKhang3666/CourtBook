@@ -1,0 +1,98 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { VenueListResponse } from '@courtbook/shared';
+
+// Uses the demo venues that global-setup.ts seeds. No test changes them, so the tests can run side
+// by side. The searches ask for tomorrow: late in the evening nothing is left today.
+
+const cards = (page: Page) => page.getByRole('main').getByRole('article');
+const dateField = (page: Page) => page.getByLabel('Ngày', { exact: true });
+
+/** Picks "Mai 25/12" in the date field and returns its value, 2026-12-25. */
+async function pickTomorrow(page: Page) {
+  const option = dateField(page).getByRole('option', { name: /^Mai / });
+  const date = (await option.getAttribute('value'))!;
+  await dateField(page).selectOption(date);
+  return date;
+}
+
+async function search(page: Page) {
+  await page.getByRole('button', { name: 'Tìm sân' }).click();
+  await page.waitForURL(/\/venues\?/);
+}
+
+test('from the home page to a free hour of a court', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Khu vực').selectOption('Quận 7');
+  await page.getByLabel('Môn').selectOption({ label: 'Cầu lông' });
+  const date = await pickTomorrow(page);
+  await search(page);
+
+  await expect(cards(page)).toHaveCount(1);
+  const card = cards(page).filter({ hasText: 'Cầu lông Mây Tre' });
+  await expect(card).toContainText('Từ 80.000đ/giờ');
+
+  // The times on the card are those of the API
+  const response = await page.request.get(`/api/v1/venues?q=may+tre&date=${date}`);
+  const venue = ((await response.json()) as VenueListResponse).items[0]!;
+  const times = venue.nextSlots.map(
+    ({ startMinute }) => new Date(startMinute * 60_000).toISOString().slice(11, 16), // HH:mm
+  );
+  expect(times).toHaveLength(3);
+  const slots = card.getByRole('listitem').getByRole('link');
+  await expect(slots).toHaveText(times);
+
+  await slots.last().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cầu lông Mây Tre' })).toBeVisible();
+  const url = new URL(page.url());
+  expect(url.pathname).toBe('/venues/cau-long-may-tre');
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    date,
+    court: venue.nextSlots[2]!.courtId,
+    start: times[2],
+  });
+  await expect(page.getByText('Bạn đang chọn:')).toContainText(`từ ${times[2]}`);
+});
+
+test('Back returns to the search, and its link shows the same list to someone else', async ({
+  page,
+  browser,
+}) => {
+  await page.goto('/venues');
+  await page.getByLabel('Tên cơ sở').fill('hem nang'); // finds "Hẻm Nắng"
+  await search(page);
+  await expect(cards(page)).toHaveText([/Cầu lông Hẻm Nắng/]);
+  const link = page.url();
+
+  await cards(page).getByRole('link', { name: 'Cầu lông Hẻm Nắng' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cầu lông Hẻm Nắng' })).toBeVisible();
+  await page.goBack();
+  await expect(cards(page)).toHaveText([/Cầu lông Hẻm Nắng/]);
+  await expect(page.getByLabel('Tên cơ sở')).toHaveValue('hem nang');
+
+  const visitor = await browser.newPage();
+  await visitor.goto(link);
+  await expect(cards(visitor)).toHaveText([/Cầu lông Hẻm Nắng/]);
+  await visitor.close();
+});
+
+test('a search without results can be cleared', async ({ page }) => {
+  await page.goto('/venues?q=%25%25'); // "%" must not work as a wildcard
+  await expect(page.getByText('Không có cơ sở nào khớp bộ lọc.')).toBeVisible();
+  await page.getByRole('link', { name: 'Xóa bộ lọc' }).click();
+
+  // Only the 4 approved venues of the 6
+  await expect(cards(page)).toHaveCount(4);
+  await expect(page.getByLabel('Tên cơ sở')).toHaveValue('');
+});
+
+for (const [status, slug, name] of [
+  ['pending', 'pickleball-doi-cat', 'Đồi Cát'],
+  ['rejected', 'cau-long-suoi-mo', 'Suối Mơ'],
+] as const) {
+  test(`a ${status} venue is not found and its name does not leak`, async ({ page }) => {
+    const response = await page.goto(`/venues/${slug}`);
+    await expect(page.getByRole('heading', { name: 'Không tìm thấy cơ sở' })).toBeVisible();
+    await expect(page.locator('head meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    expect(await response!.text()).not.toContain(name);
+  });
+}

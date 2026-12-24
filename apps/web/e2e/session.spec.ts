@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { lockAccount } from './database';
 import {
   accountButton,
   expireAccessToken,
@@ -102,4 +103,20 @@ test('scripts, storage and server HTML never see the session', async ({ page, co
   for (const cookie of await context.cookies()) {
     expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Lax' });
   }
+});
+
+test('an account locked while signed in becomes a guest and is told why', async ({
+  page,
+  context,
+}) => {
+  const account = await signUp(context);
+  await page.goto('/');
+  await expect(accountButton(page, account)).toBeVisible();
+
+  lockAccount(account.email);
+  await page.reload();
+
+  await expect(loginLink(page)).toBeVisible();
+  await expect(page.getByText('Tài khoản của bạn đã bị khóa.')).toBeVisible();
+  expect(await context.cookies()).toEqual([]);
 });

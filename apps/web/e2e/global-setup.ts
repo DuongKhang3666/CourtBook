@@ -1,4 +1,4 @@
-import { execFileSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, execSync, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 import { startPostgres } from '../../api/test/helpers/postgres';
 import {
@@ -43,6 +43,9 @@ export default async function globalSetup() {
       RATE_LIMIT_ENABLED: 'false',
       SCHEDULER_ENABLED: 'false',
     } as const;
+
+    // The demo venues. The seed treats every database as a remote one when NODE_ENV is production.
+    execSync('pnpm db:seed', { cwd: apiRoot, env: { ...env, NODE_ENV: 'test' }, stdio: 'pipe' });
 
     // The address of the API is written into the build, so an existing build cannot be reused
     execFileSync(process.execPath, [nextCli, 'build'], { cwd: webRoot, env, stdio: 'inherit' });

@@ -26,6 +26,13 @@ export const API_URL = `http://localhost:${API_PORT}`;
 /** A second web server of the same build, whose pages read from an API that answers late. */
 export const SLOW_WEB_URL = `http://localhost:${SLOW_WEB_PORT}`;
 
+/** A VNPay account that does not exist. Its page is stood in for, so nothing reaches VNPay. */
+export const VNPAY = {
+  tmnCode: 'E2ETMN01',
+  hashSecret: 'e2e-vnpay-hash-secret-not-a-real-one',
+  payUrl: 'https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
+};
+
 /** Runs a Node script without a shell, so that `kill()` reaches the server itself on Windows too. */
 export function startServer(script: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {
   return spawn(process.execPath, [script, ...args], {

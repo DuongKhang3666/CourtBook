@@ -11,41 +11,20 @@ import {
   type QuoteResponse,
   type User,
 } from '@courtbook/shared';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { Prisma } from '../../generated/prisma/client';
+import type { Prisma } from '../../generated/prisma/client';
 import { foundOrThrow } from '../auth/ownership';
 import { instantOf } from '../availability/vietnam-time';
 import { priceRuleSelect } from '../courts/court.mapper';
 import { newBookingCode } from './booking-code';
-import {
-  DEADLOCK_DETECTED,
-  EXCLUSION_VIOLATION,
-  postgresCodeOf,
-  refused,
-  tooBusy,
-  UNIQUE_VIOLATION,
-} from './booking-errors';
+import { refused } from './booking-errors';
 import { isOnHold, isOverdue, priceBooking, tabFilter } from './booking-rules';
+import { bookingTransaction, lockCourt, lockUser } from './booking-transaction';
 import { bookingInclude, toBooking } from './booking.mapper';
-import { lockCourt, lockUser } from './locks';
-
-const MAX_RETRIES = 3;
-
-/**
- * Customers who want the same court wait for each other, so the defaults of Prisma (2 and 5
- * seconds) are too short for a rush.
- * - maxWait: for a free database connection. The connection pool gives up after 5 seconds
- *   (prisma.service.ts). A little less than that, so that running out of time always ends in the
- *   same error.
- * - timeout: for the transaction itself, most of which is waiting for the locks.
- */
-const TRANSACTION_LIMITS = { maxWait: 4_500, timeout: 10_000 };
 
 @Injectable()
 export class BookingsService {
-  private readonly logger = new Logger(BookingsService.name);
-
   constructor(private readonly prisma: PrismaService) {}
 
   /**
@@ -64,31 +43,8 @@ export class BookingsService {
   }
 
   /** Holds a slot for 10 minutes (section 6.1 of the spec). */
-  async create(customer: User, request: CreateBookingRequest): Promise<Booking> {
-    for (let retries = 0; ; retries++) {
-      try {
-        return await this.prisma.$transaction(
-          (tx) => this.hold(tx, customer, request),
-          TRANSACTION_LIMITS,
-        );
-      } catch (error) {
-        const code = postgresCodeOf(error);
-        // The constraint bookings_no_overlap: somebody else has this court at that time
-        if (code === EXCLUSION_VIOLATION) throw refused('SLOT_TAKEN');
-
-        // PostgreSQL ended the transaction to resolve a deadlock, or two bookings drew the same
-        // code. Nothing was saved, so all of it can simply run again.
-        const canRetry = code === DEADLOCK_DETECTED || code === UNIQUE_VIOLATION;
-        if (canRetry && retries < MAX_RETRIES) continue;
-
-        // P2028: no free connection, or no lock, within TRANSACTION_LIMITS
-        const isTimeout =
-          error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
-        if (!canRetry && !isTimeout) throw error;
-        this.logger.error(error);
-        throw tooBusy();
-      }
-    }
+  create(customer: User, request: CreateBookingRequest): Promise<Booking> {
+    return bookingTransaction(this.prisma, (tx) => this.hold(tx, customer, request));
   }
 
   private async hold(

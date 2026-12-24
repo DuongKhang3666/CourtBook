@@ -42,7 +42,8 @@ const SETS_COOKIES = 'Sets the access_token and refresh_token cookies';
 const STARTS_SESSION = `${SETS_COOKIES}. Ends the session this browser had before, if any`;
 
 // Limits are per IP address. Many people can share one (an office, a mobile network), so they
-// leave room for that while still making it slow to guess passwords.
+// leave room for that while still making it slow to guess passwords. An address can be faked by
+// calling the API directly, so login-attempts.ts and password-queue.ts limit logins without it.
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
@@ -81,7 +82,9 @@ export class AuthController {
   @ApiOkResponse({ standardSchema: authResponseSchema, description: STARTS_SESSION })
   @ApiUnauthorizedResponse({ description: 'INVALID_CREDENTIALS, for an unknown email too' })
   @ApiForbiddenResponse({ description: 'ACCOUNT_DISABLED' })
-  @ApiTooManyRequestsResponse({ description: 'More than 10 requests in 5 minutes' })
+  @ApiTooManyRequestsResponse({
+    description: 'More than 10 requests, or 20 wrong passwords for one email, in 5 minutes',
+  })
   async login(
     @Body({ schema: loginRequestSchema, pipes: [new ZodValidationPipe(loginRequestSchema)] })
     body: LoginRequest,

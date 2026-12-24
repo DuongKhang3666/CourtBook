@@ -1,15 +1,18 @@
 import type { UserRole } from '@courtbook/shared';
+import { Search, type LucideIcon } from 'lucide-react';
 
 export type NavItem = {
   href: string;
   label: string;
+  /** Shown instead of the label on a phone, where the header has little room */
+  icon?: LucideIcon;
   /** Left out: shown to everyone, guests included */
   roles?: readonly UserRole[];
 };
 
 // One entry per page that exists, so the header never has a dead link. For example:
 //   { href: '/me/bookings', label: 'Đơn của tôi', roles: ['CUSTOMER'] }
-const NAV_ITEMS: NavItem[] = [];
+const NAV_ITEMS: NavItem[] = [{ href: '/venues', label: 'Tìm sân', icon: Search }];
 
 export function navItemsFor(role: UserRole | null) {
   return NAV_ITEMS.filter((item) => !item.roles || (role !== null && item.roles.includes(role)));

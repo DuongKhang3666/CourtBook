@@ -10,3 +10,8 @@ export const SPORT_BACKGROUNDS: Record<Sport, string> = {
   BADMINTON: 'bg-court-badminton',
   PICKLEBALL: 'bg-court-pickleball',
 };
+
+export const SPORT_BORDERS: Record<Sport, string> = {
+  BADMINTON: 'border-court-badminton',
+  PICKLEBALL: 'border-court-pickleball',
+};

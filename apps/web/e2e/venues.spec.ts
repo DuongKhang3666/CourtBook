@@ -50,7 +50,8 @@ test('from the home page to a free hour of a court', async ({ page }) => {
     court: venue.nextSlots[2]!.courtId,
     start: times[2],
   });
-  await expect(page.getByText('Bạn đang chọn:')).toContainText(`từ ${times[2]}`);
+  // The booking bar repeats the time from the card, with or without the grid
+  await expect(page.getByRole('region', { name: 'Đặt sân' })).toContainText(times[2]!);
 });
 
 test('Back returns to the search, and its link shows the same list to someone else', async ({

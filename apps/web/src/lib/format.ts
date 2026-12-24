@@ -78,9 +78,13 @@ export function formatDeadline(instant: string | number) {
   return `${formatMinute(minute)} ${formatDate(date)}`;
 }
 
+/** Minutes from midnight: "18:00–19:30" */
+export const formatTimeRangeOfDay = (startMinute: number, endMinute: number) =>
+  `${formatMinute(startMinute)}–${formatMinute(endMinute)}`;
+
 /** "18:00–19:30". A booking never crosses midnight, so an end at midnight reads "24:00". */
 export function formatTimeRange(startAt: string, endAt: string) {
   const start = vietnamMoment(startAt).minute;
   const length = (Date.parse(endAt) - Date.parse(startAt)) / 60_000;
-  return `${formatMinute(start)}–${formatMinute(start + length)}`;
+  return formatTimeRangeOfDay(start, start + length);
 }

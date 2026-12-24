@@ -1,0 +1,101 @@
+'use client';
+
+// Who is logged in, and the three actions that change it
+import {
+  authResponseSchema,
+  type LoginRequest,
+  type RegisterRequest,
+  type User,
+} from '@courtbook/shared';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, ApiError } from '@/lib/api';
+
+/**
+ * Queries whose key starts with 'auth' describe the session. Every other query is treated as
+ * data of the current user and is thrown away when the user changes.
+ */
+const CURRENT_USER_KEY = ['auth', 'me'] as const;
+const isUserData = {
+  predicate: (query: { queryKey: readonly unknown[] }) => query.queryKey[0] !== 'auth',
+};
+
+// Tells the other tabs that someone logged in or out here. Browser only: Node also has
+// BroadcastChannel, and an open channel would keep `next build` from exiting.
+const channel =
+  typeof window === 'undefined' || !window.BroadcastChannel
+    ? null
+    : new BroadcastChannel('courtbook-session');
+
+async function fetchCurrentUser(signal: AbortSignal): Promise<User | null> {
+  try {
+    const { user } = await api.request('/auth/me', { schema: authResponseSchema, signal });
+    return user;
+  } catch (error) {
+    // Not an error for the UI: it simply means "guest"
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
+}
+
+/** `data` is undefined while loading and null for a guest. */
+export function useCurrentUser() {
+  return useQuery({
+    queryKey: CURRENT_USER_KEY,
+    queryFn: ({ signal }) => fetchCurrentUser(signal),
+    staleTime: 60_000,
+  });
+}
+
+/** Keeps the cache in step with session changes from elsewhere. Returns an unsubscribe function. */
+export function watchSession(queryClient: QueryClient) {
+  const unsubscribe = api.onSessionExpired(() => {
+    // A guest has nothing to clear, and public data may be loading right now
+    if (!queryClient.getQueryData(CURRENT_USER_KEY)) return;
+    queryClient.setQueryData(CURRENT_USER_KEY, null);
+    void queryClient.resetQueries(isUserData);
+  });
+
+  // Another tab logged in or out: the cookies changed under us, so load everything again
+  const onMessage = () => void queryClient.resetQueries();
+  channel?.addEventListener('message', onMessage);
+
+  return () => {
+    unsubscribe();
+    channel?.removeEventListener('message', onMessage);
+  };
+}
+
+function useStartSession<Body extends LoginRequest | RegisterRequest>(path: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Body) =>
+      api.changeSession(() =>
+        api.request(path, { method: 'POST', body, schema: authResponseSchema }),
+      ),
+    async onSuccess({ user }) {
+      // Stop a session check that is still running, or its older answer would overwrite the user
+      await queryClient.cancelQueries({ queryKey: CURRENT_USER_KEY });
+      queryClient.removeQueries(isUserData);
+      queryClient.setQueryData(CURRENT_USER_KEY, user);
+      channel?.postMessage('changed');
+    },
+  });
+}
+
+export const useLogin = () => useStartSession<LoginRequest>('/auth/login');
+export const useRegister = () => useStartSession<RegisterRequest>('/auth/register');
+
+export function useLogout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.changeSession(() => api.request('/auth/logout', { method: 'POST' })),
+    // Only on success: the cookies are httpOnly, so if the server did not remove them the user
+    // is still logged in and the page must not pretend otherwise
+    onSuccess() {
+      channel?.postMessage('changed');
+      queryClient.clear();
+      // A full page load also drops everything held in component state
+      window.location.replace('/');
+    },
+  });
+}

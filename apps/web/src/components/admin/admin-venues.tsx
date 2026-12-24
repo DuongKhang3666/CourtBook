@@ -144,7 +144,7 @@ function VenueTable({
     );
   }
 
-  const cell = 'border-b border-court-cover p-2 text-left align-top';
+  const cell = 'border-b border-court-cover p-2 text-left align-middle';
   // On a phone the owner and the date move under the name
   const wide = `${cell} hidden md:table-cell`;
   const when = (venue: AdminVenue) => formatDate(vietnamMoment(venue.createdAt).date);

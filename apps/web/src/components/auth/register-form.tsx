@@ -48,7 +48,8 @@ export function RegisterForm() {
   if (isSignedIn) return <p role="status">Bạn đã đăng nhập. Đang chuyển trang…</p>;
 
   return (
-    <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
+    // "post": if the form is ever sent before JavaScript runs, the password stays out of the URL
+    <form method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
       <fieldset>
         <legend className="mb-1 font-medium">Bạn đăng ký với vai trò</legend>
         <div className="grid gap-2 sm:grid-cols-2">

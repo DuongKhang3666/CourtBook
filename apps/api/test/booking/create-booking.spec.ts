@@ -274,6 +274,23 @@ describe('POST /bookings', () => {
   });
 });
 
+it('tells latecomers at once that the slot is taken, without waiting for the court', async () => {
+  await book(app, rival, range).expect(201);
+  // Taken at the counter, so there is no customer account
+  const walkIn = { ...range, startMinute: 1200, endMinute: 1260 };
+  await createBooking(app, { courtId: range.courtId, userId: owner.id }, range.date, 1200, 1260, {
+    source: 'WALK_IN',
+    userId: null,
+    depositAmount: 0,
+  });
+
+  await withLockedCourt(other, range.courtId, async () => {
+    for (const taken of [range, walkIn]) {
+      expect((await book(app, customer, taken).expect(409)).body.code).toBe('SLOT_TAKEN');
+    }
+  });
+});
+
 describe('at most 2 unpaid holds', () => {
   it('refuses the third, until one is no longer waiting', async () => {
     const [first, second, third] = await courtIds();
@@ -343,12 +360,13 @@ describe('an expired hold does not block the slot, although no job has run', () 
   });
 
   it('also when it expires while the request waits for the court', async () => {
-    await holdOf(rival, 1_500);
     let answer!: Promise<{ status: number }>;
     await withLockedCourt(other, range.courtId, async () => {
       answer = book(app, customer, range).then((response) => response);
       await untilWaiting(other);
-      await new Promise((resolve) => setTimeout(resolve, 1_600));
+      // Somebody was faster, but does not pay
+      await holdOf(rival, 300);
+      await new Promise((resolve) => setTimeout(resolve, 400));
     });
     expect((await answer).status).toBe(201);
   });

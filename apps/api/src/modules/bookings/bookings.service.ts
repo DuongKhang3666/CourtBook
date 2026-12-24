@@ -52,6 +52,21 @@ export class BookingsService {
     customer: User,
     { courtId, note, ...range }: CreateBookingRequest,
   ): Promise<Booking> {
+    const startAt = instantOf(range.date, range.startMinute);
+    const endAt = instantOf(range.date, range.endMinute);
+    const overlapping = { courtId, startAt: { lt: endAt }, endAt: { gt: startAt } };
+
+    // In a rush most people come too late. This tells them at once, instead of letting them wait
+    // for the locks and then fail. It is only a shortcut: two requests can both find the slot free
+    // here, and then the constraint in the database decides. It is part of the transaction because
+    // the wait for a connection comes before that, and the slot may be sold during that wait.
+    const taken = await tx.booking.findMany({
+      where: { ...overlapping, OR: [{ status: BookingStatus.CONFIRMED }, isOnHold(new Date())] },
+      select: { userId: true },
+    });
+    // My own hold may be this same request sent again, see below
+    if (taken.some((booking) => booking.userId !== customer.id)) throw refused('SLOT_TAKEN');
+
     await lockUser(tx, customer.id);
     await lockCourt(tx, courtId);
     // Only now look at the clock and at the data. Waiting for the locks may have taken seconds,
@@ -64,8 +79,6 @@ export class BookingsService {
       where: { userId: customer.id, ...isOnHold(now) },
       include: bookingInclude,
     });
-    const startAt = instantOf(range.date, range.startMinute);
-    const endAt = instantOf(range.date, range.endMinute);
     const sameHold = holds.find(
       (hold) =>
         hold.courtId === courtId &&
@@ -81,11 +94,11 @@ export class BookingsService {
     // The database counts an unpaid hold as taken until its status changes. The job that does
     // that may be late, so the holds in our way are cleared here.
     await tx.booking.updateMany({
-      where: { courtId, startAt: { lt: endAt }, endAt: { gt: startAt }, ...isOverdue(now) },
+      where: { ...overlapping, ...isOverdue(now) },
       data: { status: BookingStatus.EXPIRED },
     });
 
-    // No check whether the slot is free: the constraint in the database decides
+    // Whether the slot is really free is decided here, by the constraint bookings_no_overlap
     const booking = await tx.booking.create({
       data: {
         code: newBookingCode(),

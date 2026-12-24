@@ -37,7 +37,8 @@ export async function errorFromResponse(response: Response): Promise<ApiError> {
   }
   return new ApiError(
     response.status >= 500 ? 'INTERNAL_ERROR' : 'INVALID_RESPONSE',
-    'Máy chủ đang gặp sự cố. Vui lòng thử lại.',
+    // Often the proxy in front of a server that is still waking up
+    'Máy chủ đang khởi động hoặc gặp sự cố. Đợi vài giây rồi thử lại.',
     response.status,
   );
 }

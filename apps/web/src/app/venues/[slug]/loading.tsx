@@ -1,10 +1,14 @@
 import { Skeleton } from '@/components/ui/skeleton';
+import { WakingNotice } from '@/components/waking-notice';
 
 /** Same boxes as the venue page. */
 export default function VenueLoading() {
   return (
-    <div role="status" className="flex flex-col gap-6 md:gap-8">
-      <span className="sr-only">Đang tải thông tin cơ sở</span>
+    <div className="flex flex-col gap-6 md:gap-8">
+      <WakingNotice />
+      <span role="status" className="sr-only">
+        Đang tải thông tin cơ sở
+      </span>
       <div className="flex flex-col gap-2">
         <Skeleton className="h-11 w-32" />
         <Skeleton className="h-9 w-3/4 max-w-md" />

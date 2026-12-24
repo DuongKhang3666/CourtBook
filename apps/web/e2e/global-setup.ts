@@ -1,10 +1,13 @@
 import { execFileSync, execSync, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 import { startPostgres } from '../../api/test/helpers/postgres';
+import { startSlowApi } from './slow-api';
 import {
   API_PORT,
   API_URL,
-  assertPortIsFree,
+  SLOW_API_PORT,
+  SLOW_WEB_PORT,
+  SLOW_WEB_URL,
   startServer,
   waitUntilReady,
   WEB_PORT,
@@ -17,12 +20,11 @@ const nextCli = resolve(webRoot, 'node_modules/next/dist/bin/next');
 
 /** Returns the function that stops everything again. */
 export default async function globalSetup() {
-  await assertPortIsFree(API_PORT);
-  await assertPortIsFree(WEB_PORT);
-
   const database = await startPostgres();
   const servers: ChildProcess[] = [];
+  let stopSlowApi = () => {};
   const stop = async () => {
+    stopSlowApi();
     servers.forEach((server) => server.kill());
     await database.stop();
   };
@@ -52,11 +54,20 @@ export default async function globalSetup() {
 
     const api = startServer('dist/main.js', [], apiRoot, env);
     servers.push(api);
-    await waitUntilReady(api, `${API_URL}/api/v1/health`);
+    const apiListening = new RegExp(`API listening on http://localhost:${API_PORT}\\b`);
+    await waitUntilReady(api, `${API_URL}/api/v1/health`, apiListening);
 
     const web = startServer(nextCli, ['start', '-p', String(WEB_PORT)], webRoot, env);
     servers.push(web);
-    await waitUntilReady(web, WEB_URL);
+    await waitUntilReady(web, WEB_URL, /Ready in/); // printed by `next start` once it listens
+
+    // The same build once more, reading its pages from an API that is slow (sleeping-api.spec.ts).
+    // Waited for on a page that asks the API nothing
+    stopSlowApi = await startSlowApi();
+    const slowEnv = { ...env, API_URL: `http://localhost:${SLOW_API_PORT}` };
+    const slowWeb = startServer(nextCli, ['start', '-p', String(SLOW_WEB_PORT)], webRoot, slowEnv);
+    servers.push(slowWeb);
+    await waitUntilReady(slowWeb, `${SLOW_WEB_URL}/login`, /Ready in/);
   } catch (error) {
     await stop();
     throw error;

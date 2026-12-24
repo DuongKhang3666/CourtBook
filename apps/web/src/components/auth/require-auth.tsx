@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { ErrorState } from '@/components/error-state';
 import { PageMessage } from '@/components/page-message';
+import { WakingNotice } from '@/components/waking-notice';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getAccess } from '@/lib/auth/access';
@@ -64,6 +65,7 @@ export function RequireAuth({
           <span className="sr-only">
             {access === 'guest' ? 'Đang chuyển đến trang đăng nhập' : 'Đang kiểm tra đăng nhập'}
           </span>
+          <WakingNotice />
           <Skeleton className="h-10 w-2/3 max-w-sm" />
           <Skeleton className="h-40" />
         </div>

@@ -36,6 +36,9 @@ export function configureApp(app: INestApplication) {
         `the web app (${new URL(env.WEB_ORIGIN).origin}/${API_PREFIX}/docs): the API checks Origin.`,
     )
     .setVersion('1')
+    // For @ApiCookieAuth(). The browser sends the cookies by itself after a login on that page.
+    .addCookieAuth('access_token')
+    .addCookieAuth('refresh_token', undefined, 'refresh')
     .build();
   // Under the API prefix so it is also reachable through the web app's /api rewrite
   SwaggerModule.setup(`${API_PREFIX}/docs`, app, () => SwaggerModule.createDocument(app, config));

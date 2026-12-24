@@ -14,12 +14,14 @@ import type { Request } from 'express';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { RateLimit } from '../../src/common/http/rate-limit';
+import { Public } from '../../src/modules/auth/auth.decorators';
 import { cookieHeader, createTestApp, testClient, testEnv } from '../helpers/app';
 
 // Nothing here queries the database, and Prisma only connects on first use
 const UNUSED_DATABASE = 'postgresql://user:pass@localhost:1/unused';
 
 @Controller('probe')
+@Public()
 class ProbeController {
   @Get(':id')
   one() {

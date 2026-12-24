@@ -68,4 +68,16 @@ describe('AllExceptionsFilter', () => {
     });
     expect(logged).toHaveBeenCalled();
   });
+
+  it('does not log the query data that Prisma repeats in a validation error', () => {
+    const error = new Error('Invalid `prisma.user.create()` invocation: passwordHash: "s3cret"');
+    error.name = 'PrismaClientValidationError';
+    error.stack = `${error.name}: ${error.message}\n    at UsersService.create (users.ts:1:1)`;
+
+    run(error);
+
+    const output = JSON.stringify(logged.mock.calls);
+    expect(output).toContain('UsersService.create');
+    expect(output).not.toContain('s3cret');
+  });
 });

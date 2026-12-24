@@ -3,9 +3,9 @@ import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { type Prisma, PrismaClient } from '../../src/generated/prisma/client';
 import { startPostgres } from '../helpers/postgres';
 
-// Tries to create a double booking without a plain INSERT: by UPDATE, with other booking sources,
+// Tries to break the booking rules without a plain INSERT: by UPDATE, with other booking sources,
 // and with the full transaction of section 6.1 under load.
-describe('double booking cannot be forced', () => {
+describe('booking rules cannot be bypassed', () => {
   let container: StartedPostgreSqlContainer;
   let prisma: PrismaClient;
   let userId: string;
@@ -71,12 +71,19 @@ describe('double booking cannot be forced', () => {
     status: 'CONFIRMED',
     startAt: at(start),
     endAt: at(end),
+    totalAmount: 100_000,
+    depositAmount: 30_000,
     ...overrides,
   });
 
-  const codeOf = (error: unknown) =>
-    (error as { meta?: { driverAdapterError?: { cause?: { originalCode?: string } } } }).meta
-      ?.driverAdapterError?.cause?.originalCode;
+  interface PrismaPgError {
+    meta?: {
+      driverAdapterError?: { cause?: { originalCode?: string; originalMessage?: string } };
+    };
+  }
+
+  const causeOf = (error: unknown) => (error as PrismaPgError).meta?.driverAdapterError?.cause;
+  const codeOf = (error: unknown) => causeOf(error)?.originalCode;
 
   const expectOverlap = async (query: Promise<unknown>) =>
     expect(
@@ -120,7 +127,9 @@ describe('double booking cannot be forced', () => {
     await prisma.booking.create({ data: data('18:00', '19:00') });
 
     await expectOverlap(
-      prisma.booking.create({ data: data('18:30', '19:30', { source, userId: null }) }),
+      prisma.booking.create({
+        data: data('18:30', '19:30', { source, userId: null, depositAmount: 0 }),
+      }),
     );
   });
 
@@ -174,7 +183,7 @@ describe('double booking cannot be forced', () => {
       data: data('18:00', '19:00', { status: 'EXPIRED' }),
     });
     const payment = await prisma.payment.create({
-      data: { bookingId: late.id, txnRef: `QA-${++sequence}`, amount: 100_000 },
+      data: { bookingId: late.id, txnRef: `QA-${++sequence}`, amount: late.depositAmount },
     });
     await prisma.booking.create({ data: data('18:00', '19:00') });
 
@@ -186,7 +195,7 @@ describe('double booking cannot be forced', () => {
       await tx.$executeRaw`ROLLBACK TO SAVEPOINT confirm_late`;
       await tx.payment.update({
         where: { id: payment.id },
-        data: { status: 'REFUND_PENDING', refundAmount: 100_000 },
+        data: { status: 'REFUND_PENDING', refundAmount: late.depositAmount },
       });
     });
 
@@ -195,6 +204,57 @@ describe('double booking cannot be forced', () => {
       prisma.payment.findUniqueOrThrow({ where: { id: payment.id } }),
     ]);
     expect(booking.status).toBe('EXPIRED');
-    expect(refunded).toMatchObject({ status: 'REFUND_PENDING', refundAmount: 100_000 });
+    expect(refunded).toMatchObject({ status: 'REFUND_PENDING', refundAmount: late.depositAmount });
+  });
+
+  describe('deposit rules also apply to updates', () => {
+    const online = {};
+    const walkIn = { source: 'WALK_IN', depositAmount: 0 } as const;
+
+    // The constraint name matters: a refusal by another rule would hide a missing one
+    it.each<
+      [
+        string,
+        string,
+        Partial<Prisma.BookingUncheckedCreateInput>,
+        Prisma.BookingUncheckedUpdateInput,
+      ]
+    >([
+      [
+        'total lowered below the deposit',
+        'bookings_deposit_valid',
+        online,
+        { totalAmount: 29_999 },
+      ],
+      [
+        'deposit raised above the total',
+        'bookings_deposit_valid',
+        online,
+        { depositAmount: 100_001 },
+      ],
+      ['negative deposit at the counter', 'bookings_deposit_valid', walkIn, { depositAmount: -1 }],
+      ['deposit removed', 'bookings_deposit_online_only', online, { depositAmount: 0 }],
+      ['ONLINE to WALK_IN', 'bookings_deposit_online_only', online, { source: 'WALK_IN' }],
+      ['ONLINE to BLOCK', 'bookings_deposit_online_only', online, { source: 'BLOCK' }],
+      ['deposit at the counter', 'bookings_deposit_online_only', walkIn, { depositAmount: 1_000 }],
+      ['WALK_IN to ONLINE', 'bookings_deposit_online_only', walkIn, { source: 'ONLINE' }],
+    ])('refuses: %s (%s)', async (_case, constraint, start, change) => {
+      const booking = await prisma.booking.create({ data: data('18:00', '19:00', start) });
+
+      const cause = await prisma.booking.update({ where: { id: booking.id }, data: change }).then(
+        () => 'accepted',
+        (error: unknown) => causeOf(error),
+      );
+      expect(cause).toMatchObject({
+        originalCode: '23514',
+        originalMessage: expect.stringContaining(`"${constraint}"`),
+      });
+    });
+
+    it('accepts a total lowered to exactly the deposit', async () => {
+      const booking = await prisma.booking.create({ data: data('18:00', '19:00') });
+
+      await prisma.booking.update({ where: { id: booking.id }, data: { totalAmount: 30_000 } });
+    });
   });
 });

@@ -4,7 +4,7 @@
 
 Web đặt sân cầu lông và pickleball. Yêu cầu chi tiết nằm ở [PROJECT_SPEC.md](PROJECT_SPEC.md).
 
-**Hiện trạng:** khách đăng ký, đăng nhập, tìm sân, xem lưới giờ trống, giữ chỗ và xem đơn của mình trên web. API đã có phần quản lý cơ sở, sân, bảng giá của chủ sân, duyệt cơ sở của admin, hủy đơn và trả tiền cọc qua VNPay sandbox. Chưa có: nút thanh toán, hủy đơn và trang kết quả thanh toán trên web; báo cáo doanh thu.
+**Hiện trạng:** khách đăng ký, đăng nhập, tìm sân, xem lưới giờ trống, giữ chỗ, trả cọc qua VNPay sandbox, xem và hủy đơn của mình trên web. API đã có phần quản lý cơ sở, sân, bảng giá của chủ sân và duyệt cơ sở của admin. Chưa có: màn hình cho chủ sân và admin trên web; báo cáo doanh thu.
 
 Muốn đưa lên Internet: xem [Deploy từng bước](#deploy-từng-bước).
 
@@ -323,7 +323,7 @@ Trong Neon, mở **SQL Editor** và chạy `SHOW timezone;`. Đúng khi thấy `
 
 1. Mở web, đăng nhập `demo.khach1@example.test` / `courtbook-demo`.
 2. Chọn một cơ sở, chọn ngày mai, chọn giờ **10:00 đến 11:00**, bấm **Giữ chỗ**.
-3. **Đúng khi** thấy "Đã giữ chỗ" với đồng hồ đếm 10 phút, đơn có trong **Đơn của tôi**. Web chưa có nút thanh toán, xem [Bật thanh toán VNPay sandbox](#bật-thanh-toán-vnpay-sandbox).
+3. **Đúng khi** thấy "Đã giữ chỗ" với đồng hồ đếm 10 phút và nút **Thanh toán cọc**, đơn có trong **Đơn của tôi**. Chưa bật VNPay thì bấm nút sẽ báo thanh toán đang tạm ngưng, xem [Bật thanh toán VNPay sandbox](#bật-thanh-toán-vnpay-sandbox).
 4. Trong SQL Editor: `SELECT code, start_at FROM bookings ORDER BY created_at DESC LIMIT 1;`. Đúng khi `start_at` là **03:00+00** (10:00 giờ Việt Nam).
 
 **Lần mở đầu tiên sau lúc rảnh** có thể hiện "Máy chủ đang khởi động hoặc gặp sự cố". API đang thức, đợi khoảng 1 phút rồi tải lại. Trước khi gửi link cho ai, hãy tự mở web để đánh thức.
@@ -338,9 +338,7 @@ Sau lần đầu: đẩy lên `main` thì Vercel tự deploy, Render deploy sau 
 
 ## Bật thanh toán VNPay sandbox
 
-**Sandbox** là môi trường thử của VNPay, không trừ tiền thật. Không bật cũng được: app vẫn chạy, chỉ bước thanh toán trả lỗi 503.
-
-**Web chưa có nút thanh toán và trang `/payment/result`.** Hiện thử bằng Swagger (bước 4).
+**Sandbox** là môi trường thử của VNPay, không trừ tiền thật. Không bật cũng được: app vẫn chạy, chỉ nút thanh toán báo đang tạm ngưng (API trả 503).
 
 ### Hai địa chỉ VNPay gọi về
 
@@ -363,7 +361,7 @@ Cần **mã website** (`vnp_TmnCode`) và **chuỗi bí mật** (`vnp_HashSecret
 - **Render, tạo Blueprint lần đầu:** Render hỏi bốn biến trong form.
 - **Render, đã tạo từ trước:** Render **không** hỏi biến `sync: false` mới thêm vào `render.yaml` ([tài liệu](https://render.com/docs/blueprint-spec)). Mở service, vào **Environment**, thêm từng biến, rồi bấm lưu và deploy lại.
 
-**Đúng khi** gọi tạo link thanh toán (bước 4) không trả 503.
+**Đúng khi** bấm nút thanh toán cọc (bước 4) thì trình duyệt chuyển sang trang VNPay.
 
 ### 3. Khai IPN URL với VNPay
 
@@ -377,12 +375,11 @@ Chỗ khai **chưa chắc chắn**. Tài liệu chính thức chỉ nói cần g
 
 ### 4. Trả thử một đơn
 
-1. Đặt một sân trên web bằng tài khoản khách, giữ tab đó.
-2. Mở `<địa chỉ web>/api/v1/docs` (Swagger). Chạy `POST /api/v1/auth/login` với tài khoản đó.
-3. Chạy `GET /api/v1/me/bookings`, chép `id` của đơn.
-4. Chạy `POST /api/v1/bookings/{id}/payments`, mở `paymentUrl` trong trình duyệt. Link hết hạn cùng lúc giữ chỗ (10 phút).
-5. Trả bằng thẻ trong trang [thẻ thử chính thức của VNPay](https://sandbox.vnpaytest.vn/apis/vnpay-demo/).
-6. VNPay đưa bạn về `/payment/result`. Trang này hiện chưa có nên báo không tìm thấy. Mở **Đơn của tôi**.
+1. Đặt một sân trên web bằng tài khoản khách.
+2. Ở trang "Đã giữ chỗ", bấm **Thanh toán cọc**. Link hết hạn cùng lúc giữ chỗ (10 phút), và trong phút cuối nút bị khóa.
+3. Trả bằng thẻ trong trang [thẻ thử chính thức của VNPay](https://sandbox.vnpaytest.vn/apis/vnpay-demo/).
+4. VNPay đưa bạn về `/payment/result`. Trang báo "Đang xác nhận thanh toán" rồi chuyển thành "Đã đặt sân" khi IPN tới. Sau 30 giây chưa có IPN thì trang có nút **Kiểm tra lại**.
+5. Muốn thử hủy: bấm **Xem đơn**, rồi **Hủy đơn**. Tiền được hoàn ghi là "Chờ hoàn"; hệ thống không tự chuyển tiền.
 
 **Đúng khi** đơn chuyển sang đã xác nhận. Xem IPN đã tới chưa, trong SQL Editor của Neon (ở máy: `pnpm db:studio`, bảng payment events):
 
@@ -396,7 +393,7 @@ SELECT received_at, result_code, signature_valid FROM payment_events ORDER BY re
 
 ### Thử ở máy cá nhân
 
-VNPay không gọi được vào `localhost`, nên trả tiền xong đơn **không** tự xác nhận. Muốn IPN tới máy bạn cần **tunnel**: một địa chỉ HTTPS công khai chuyển tiếp vào máy. Lúc đó ai có địa chỉ cũng gọi được API của bạn, nên làm trước hai việc:
+VNPay không gọi được vào `localhost`, nên trả tiền xong đơn **không** tự xác nhận: trang kết quả sẽ báo chưa nhận được kết quả. Muốn IPN tới máy bạn cần **tunnel**: một địa chỉ HTTPS công khai chuyển tiếp vào máy. Lúc đó ai có địa chỉ cũng gọi được API của bạn, nên làm trước hai việc:
 
 1. Thay hai JWT secret trong `.env` bằng giá trị mới (lệnh ở bước 4 của "Deploy từng bước").
 2. Đổi mật khẩu admin mẫu, trong PowerShell, rồi chạy lại API:

@@ -33,6 +33,9 @@ export function moneyLines(
   const { deposit, refundPending, refunded, notReturned } = moneyOf(booking.payments);
   const nothingPaid = !deposit && !refundPending && !refunded && !notReturned;
   const lines: string[] = [];
+  // An open attempt: the customer may have paid and the IPN is not here. Do not claim otherwise
+  const unknown = nothingPaid && booking.payments.some((payment) => payment.status === 'PENDING');
+  const noResult = 'Chưa nhận được kết quả thanh toán từ VNPay.';
 
   if (status === 'CONFIRMED' || status === 'COMPLETED') {
     if (deposit) lines.push(`Đã trả cọc ${formatMoney(deposit)}.`);
@@ -40,11 +43,11 @@ export function moneyLines(
       lines.push(`Còn trả tại sân ${formatMoney(booking.payAtVenueAmount)}.`);
     }
   } else if (status === 'PENDING_PAYMENT') {
-    if (nothingPaid) lines.push('Chưa trả cọc.');
+    if (nothingPaid) lines.push(unknown ? noResult : 'Chưa trả cọc.');
   } else {
     // Cancelled, expired or no-show: what was paid stays with the venue unless it is returned
     const kept = deposit + notReturned;
-    if (nothingPaid) lines.push('Bạn chưa trả tiền cho đơn này.');
+    if (nothingPaid) lines.push(unknown ? noResult : 'Bạn chưa trả tiền cho đơn này.');
     if (kept) lines.push(`Không được hoàn ${formatMoney(kept)} tiền cọc.`);
   }
   if (refundPending) lines.push(`Chờ hoàn ${formatMoney(refundPending)}.`);

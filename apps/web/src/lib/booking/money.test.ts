@@ -35,6 +35,18 @@ it.each<[string, BookingStatus, Booking['payments'], string[]]>([
     [payment('FAILED')],
     ['Bạn chưa trả tiền cho đơn này.'],
   ],
+  [
+    'holding, no answer from VNPay yet',
+    'PENDING_PAYMENT',
+    [payment('PENDING')],
+    ['Chưa nhận được kết quả thanh toán từ VNPay.'],
+  ],
+  [
+    'expired, no answer from VNPay',
+    'EXPIRED',
+    [payment('PENDING'), payment('FAILED')],
+    ['Chưa nhận được kết quả thanh toán từ VNPay.'],
+  ],
   ['money came too late', 'EXPIRED', [payment('REFUND_PENDING', 54_000)], ['Chờ hoàn 54.000đ.']],
   [
     'paid twice',

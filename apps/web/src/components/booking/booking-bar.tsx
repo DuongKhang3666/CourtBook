@@ -57,8 +57,9 @@ export function BookingBar({
   return (
     <section
       aria-label="Đặt sân"
-      // Sticks to the bottom of the screen for as long as the grid is around it
-      className="sticky bottom-0 z-40 -mx-4 flex flex-col gap-2 border-t border-court-cover bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg md:mx-0 md:gap-3 md:rounded-lg md:border md:p-4"
+      // Sticks to the bottom of the screen for as long as the grid is around it. Not on a very low
+      // window (phone on its side, or 200% zoom): there it would cover most of the grid
+      className="sticky bottom-0 z-40 [@media(max-height:32rem)]:static -mx-4 flex flex-col gap-2 border-t border-court-cover bg-card px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] shadow-lg md:mx-0 md:gap-3 md:rounded-lg md:border md:p-4"
     >
       {problem && (
         <div role="alert" className="flex items-start gap-2 text-destructive">

@@ -5,11 +5,12 @@
 import type { CreateBookingRequest, VenueDetail } from '@courtbook/shared';
 import { Tabs } from '@base-ui/react/tabs';
 import { Check, Phone } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorState } from '@/components/error-state';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DateStrip } from '@/components/venue/date-strip';
 import { useAvailability, useCreateBooking, useQuote } from '@/lib/booking/api';
@@ -231,7 +232,22 @@ export function BookingPanel({
         ? formatTimeRangeOfDay(link.startMinute, link.endMinute)
         : `từ ${formatMinute(link.startMinute)}`
       : undefined;
-  const shownNotice = notice ?? lost?.text;
+  const shownNotice =
+    notice ??
+    (lost && (
+      <>
+        <p>{lost.text}</p>
+        {/* Often the customer's own hold, for example after going back from the checkout page */}
+        {user?.role === 'CUSTOMER' && (
+          <Link
+            href="/me/bookings"
+            className={buttonVariants({ variant: 'link', className: 'px-0' })}
+          >
+            Nếu chính bạn đang giữ giờ này, xem Đơn của tôi
+          </Link>
+        )}
+      </>
+    ));
   const showBar = Boolean(barTime || problem || shownNotice);
 
   return (

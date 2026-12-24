@@ -107,7 +107,8 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
       {(status === 'PENDING_PAYMENT' || status === 'CONFIRMED') && (
         <>
           <CancellationPolicy startAt={booking.startAt} now={now} />
-          {booking.cancellation && (
+          {/* Before the deposit is paid there is nothing to get back, so no sum is shown */}
+          {status === 'CONFIRMED' && booking.cancellation && (
             <p>
               Nếu hủy lúc này, bạn được hoàn{' '}
               <strong className="font-semibold tabular-nums">

@@ -5,7 +5,14 @@ import { accountButton, loginLink, signUp } from './helpers';
 // answer about the session is already there by then, the first render in the browser differs from
 // the server HTML. A real server only sometimes answers that fast, so the answer is stubbed to
 // arrive at once.
-const PAGES = ['/', '/venues', '/venues/khong-co-co-so-nay', '/venues/cau-long-may-tre'];
+// '/me/bookings' is behind RequireAuth: a guest ends up on the login page from there
+const PAGES = [
+  '/',
+  '/venues',
+  '/venues/khong-co-co-so-nay',
+  '/venues/cau-long-may-tre',
+  '/me/bookings',
+];
 
 type Probe = Window & {
   atAnswer?: { headerHydrated: boolean; slotHydrated: boolean };

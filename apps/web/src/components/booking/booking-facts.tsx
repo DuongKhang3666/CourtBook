@@ -22,7 +22,7 @@ export function BookingFacts({ booking }: { booking: Booking }) {
         <Fact label="Cơ sở">
           <Link
             href={`/venues/${venue.slug}`}
-            className="font-semibold text-primary underline-offset-4 hover:underline"
+            className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4"
           >
             {venue.name}
           </Link>

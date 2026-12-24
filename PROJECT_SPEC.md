@@ -349,7 +349,7 @@ Mọi trang có đủ trạng thái đang tải, rỗng và lỗi.
 - Kiểm tra header `Origin` cho request thay đổi dữ liệu.
 - Kiểm tra **quyền sở hữu** ngoài role: OWNER A không được sửa sân của OWNER B.
 - Đăng ký công khai chỉ được chọn `CUSTOMER` hoặc `OWNER`. `ADMIN` chỉ tạo bằng seed.
-- Rate limit cho đăng nhập, đăng ký và tạo đơn.
+- Rate limit theo IP cho đăng nhập, đăng ký và tạo đơn. Đăng nhập còn giới hạn 20 lần sai mỗi 5 phút theo email, vì IP có thể bị giả khi gọi thẳng API. Mật khẩu được băm lần lượt từng lượt, quá 10 lượt chờ thì trả 429.
 - Secret chỉ nằm trong biến môi trường. Commit `.env.example`, không commit `.env`.
 - Không ghi mật khẩu, token hay secret vào log.
 

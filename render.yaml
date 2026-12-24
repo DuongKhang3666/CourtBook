@@ -1,0 +1,30 @@
+# The API on Render, free plan. "New > Blueprint" in the Render dashboard reads this file.
+# Names only: the values are typed into the dashboard and never committed.
+services:
+  - type: web
+    name: courtbook-api
+    runtime: node
+    plan: free
+    region: singapore # closest to Vietnam; create the Neon database there too
+    branch: main
+    buildCommand: bash scripts/render-build.sh
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /api/v1/health/live # does not query the database, so Neon can sleep
+    autoDeployTrigger: checksPass # a push deploys only after CI is green
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL # Neon, pooled
+        sync: false
+      - key: DIRECT_URL # Neon, direct: migrations only
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN # https address of the web app on Vercel
+        sync: false
+      - key: API_URL # https address of this service
+        sync: false
+      # TRUST_PROXY_HOPS is added in the dashboard after it has been measured (see README).
+      # VNP_* comes with milestone 6.

@@ -54,16 +54,17 @@ export function watchSession(queryClient: QueryClient) {
   // so a refetch that fails again cannot start a loop.
   const clearUser = () => {
     // A guest has nothing to clear, and public data may be loading right now
-    if (!queryClient.getQueryData(CURRENT_USER_KEY)) return false;
+    if (!queryClient.getQueryData(CURRENT_USER_KEY)) return;
     queryClient.setQueryData(CURRENT_USER_KEY, null);
     void queryClient.resetQueries(isUserData);
-    return true;
   };
 
   const unsubscribeExpired = api.onSessionExpired(clearUser);
-  const unsubscribeDisabled = api.onAccountDisabled(() => {
-    // The other tabs still show the user until they are told
-    if (clearUser()) channel?.postMessage('changed');
+  const unsubscribeDisabled = api.onAccountDisabled((cookiesRemoved) => {
+    clearUser();
+    // Other tabs still show the user. Told only when the cookies are gone: if they stayed, every
+    // tab would be refused again and tell the others again, without end.
+    if (cookiesRemoved) channel?.postMessage('changed');
   });
 
   // Another tab logged in or out: the cookies changed under us, so load everything again

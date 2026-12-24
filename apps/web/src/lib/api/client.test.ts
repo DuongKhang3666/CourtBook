@@ -207,7 +207,7 @@ describe('account locked while signed in', () => {
       { status: 'rejected', reason: { status: 403, code: 'ACCOUNT_DISABLED' } },
     ]);
     expect(server.requests).toEqual(['/auth/me', '/me/bookings', '/auth/logout']);
-    expect(onDisabled).toHaveBeenCalledTimes(1);
+    expect(onDisabled.mock.calls).toEqual([[true]]);
   });
 
   it('does the same when the refresh is what reports the lock', async () => {
@@ -226,7 +226,7 @@ describe('account locked while signed in', () => {
     await expect(me(client)).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED' });
 
     expect(logouts(server.requests)).toHaveLength(1);
-    expect(onDisabled).toHaveBeenCalledTimes(1);
+    expect(onDisabled.mock.calls).toEqual([[false]]);
   });
 
   it('keeps the cookies of a login that happened while the request was on its way', async () => {

@@ -29,7 +29,7 @@ export type ApiClientEnvironment = {
 
 export function createApiClient(env: ApiClientEnvironment) {
   const sessionExpiredListeners = new Set<() => void>();
-  const accountDisabledListeners = new Set<() => void>();
+  const accountDisabledListeners = new Set<(cookiesRemoved: boolean) => void>();
   let pendingRefresh: Promise<boolean> | null = null;
   let pendingDrop: Promise<void> | null = null;
 
@@ -49,7 +49,7 @@ export function createApiClient(env: ApiClientEnvironment) {
     }
   }
 
-  function subscribe(listeners: Set<() => void>, listener: () => void) {
+  function subscribe<Listener>(listeners: Set<Listener>, listener: Listener) {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
@@ -69,8 +69,9 @@ export function createApiClient(env: ApiClientEnvironment) {
   async function dropDisabledSession() {
     // If this fails the cookies stay, the next request is refused too and tries again
     const response = await send('/auth/logout', { method: 'POST' }).catch(() => null);
-    if (response?.ok) env.sessionClock.set(env.now());
-    accountDisabledListeners.forEach((listener) => listener());
+    const cookiesRemoved = response?.ok ?? false;
+    if (cookiesRemoved) env.sessionClock.set(env.now());
+    accountDisabledListeners.forEach((listener) => listener(cookiesRemoved));
   }
 
   /** Requests that are refused together share one logout. */
@@ -182,8 +183,8 @@ export function createApiClient(env: ApiClientEnvironment) {
       return subscribe(sessionExpiredListeners, listener);
     },
 
-    /** Called when the account is locked. The session cookies have been removed by then. */
-    onAccountDisabled(listener: () => void) {
+    /** Called when the account is locked, after the logout that should remove its cookies. */
+    onAccountDisabled(listener: (cookiesRemoved: boolean) => void) {
       return subscribe(accountDisabledListeners, listener);
     },
   };

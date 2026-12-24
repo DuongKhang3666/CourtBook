@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { watchSession } from './session';
 
 // Captures what `watchSession` subscribes to, so the test can fire it
-const listeners: { expired?: () => void; disabled?: () => void } = {};
+const listeners: { expired?: () => void; disabled?: (cookiesRemoved: boolean) => void } = {};
 jest.mock('@/lib/api', () => ({
   ApiError: class extends Error {},
   api: {
@@ -10,7 +10,7 @@ jest.mock('@/lib/api', () => ({
       listeners.expired = listener;
       return () => {};
     },
-    onAccountDisabled: (listener: () => void) => {
+    onAccountDisabled: (listener: (cookiesRemoved: boolean) => void) => {
       listeners.disabled = listener;
       return () => {};
     },
@@ -29,7 +29,7 @@ describe.each(['expired', 'disabled'] as const)('when the session is %s', (reaso
   it('turns the user into a guest and forgets their data', () => {
     const queryClient = setup();
 
-    listeners[reason]!();
+    listeners[reason]!(true);
 
     expect(queryClient.getQueryData(['auth', 'me'])).toBeNull();
     expect(queryClient.getQueryData(['bookings'])).toBeUndefined();
@@ -37,10 +37,10 @@ describe.each(['expired', 'disabled'] as const)('when the session is %s', (reaso
 
   it('leaves the data of a guest alone, so a second report cannot start a loop', () => {
     const queryClient = setup();
-    listeners[reason]!();
+    listeners[reason]!(true);
     queryClient.setQueryData(['venues'], ['public']);
 
-    listeners[reason]!();
+    listeners[reason]!(true);
 
     expect(queryClient.getQueryData(['venues'])).toEqual(['public']);
   });

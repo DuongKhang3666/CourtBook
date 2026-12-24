@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { DistrictField } from '@/components/venue/district-field';
 import { SearchForm } from '@/components/venue/search-form';
 import { VenueGrid, VenueGridSkeleton } from '@/components/venue/venue-grid';
+import { WakingNotice } from '@/components/waking-notice';
 import { formatDateFromToday, todayInVietnam } from '@/lib/format';
 import type { SearchParams } from '@/lib/search-params';
 import {
@@ -21,6 +22,9 @@ import {
 import { getVenues, load } from '@/lib/venues/server-api';
 
 const PAGE_SIZE = 12;
+
+// The function may wait for a sleeping API (lib/venues/server-api.ts) and then render
+export const maxDuration = 90;
 
 type Props = { searchParams: Promise<SearchParams> };
 
@@ -59,6 +63,7 @@ export default async function VenuesPage({ searchParams }: Props) {
         key={key}
         fallback={
           <div className="flex flex-col gap-3">
+            <WakingNotice />
             <Skeleton className="h-11 w-48" />
             <VenueGridSkeleton />
           </div>

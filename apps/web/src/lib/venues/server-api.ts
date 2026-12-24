@@ -15,9 +15,9 @@ import { readResponse } from '@/lib/api/response';
 
 const API_URL = process.env.API_URL ?? 'http://localhost:4000';
 
-// A sleeping free server needs longer than this. The visitor then gets a retry button, and by the
-// time they press it the server has woken up.
-const TIMEOUT_MS = 20_000;
+// A sleeping free server needs about a minute to wake. Meanwhile the page shows its frame and says
+// why (WakingNotice). Pages that wait here allow their function to run longer than this.
+const TIMEOUT_MS = 60_000;
 
 async function get<S extends z.ZodType>(path: string, schema: S): Promise<z.output<S>> {
   let response: Response;

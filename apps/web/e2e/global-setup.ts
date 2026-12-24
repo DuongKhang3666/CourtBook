@@ -1,7 +1,18 @@
 import { execFileSync, execSync, type ChildProcess } from 'node:child_process';
 import { resolve } from 'node:path';
 import { startPostgres } from '../../api/test/helpers/postgres';
-import { API_PORT, API_URL, startServer, waitUntilReady, WEB_PORT, WEB_URL } from './stack';
+import { startSlowApi } from './slow-api';
+import {
+  API_PORT,
+  API_URL,
+  SLOW_API_PORT,
+  SLOW_WEB_PORT,
+  SLOW_WEB_URL,
+  startServer,
+  waitUntilReady,
+  WEB_PORT,
+  WEB_URL,
+} from './stack';
 
 const webRoot = resolve(__dirname, '..');
 const apiRoot = resolve(webRoot, '../api');
@@ -11,7 +22,9 @@ const nextCli = resolve(webRoot, 'node_modules/next/dist/bin/next');
 export default async function globalSetup() {
   const database = await startPostgres();
   const servers: ChildProcess[] = [];
+  let stopSlowApi = () => {};
   const stop = async () => {
+    stopSlowApi();
     servers.forEach((server) => server.kill());
     await database.stop();
   };
@@ -47,6 +60,14 @@ export default async function globalSetup() {
     const web = startServer(nextCli, ['start', '-p', String(WEB_PORT)], webRoot, env);
     servers.push(web);
     await waitUntilReady(web, WEB_URL, /Ready in/); // printed by `next start` once it listens
+
+    // The same build once more, reading its pages from an API that is slow (sleeping-api.spec.ts).
+    // Waited for on a page that asks the API nothing
+    stopSlowApi = await startSlowApi();
+    const slowEnv = { ...env, API_URL: `http://localhost:${SLOW_API_PORT}` };
+    const slowWeb = startServer(nextCli, ['start', '-p', String(SLOW_WEB_PORT)], webRoot, slowEnv);
+    servers.push(slowWeb);
+    await waitUntilReady(slowWeb, `${SLOW_WEB_URL}/login`, /Ready in/);
   } catch (error) {
     await stop();
     throw error;

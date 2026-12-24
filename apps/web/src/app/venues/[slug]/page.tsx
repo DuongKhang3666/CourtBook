@@ -19,6 +19,9 @@ type Props = {
   searchParams: Promise<SearchParams>;
 };
 
+// The function may wait for a sleeping API (lib/venues/server-api.ts) and then render
+export const maxDuration = 90;
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { data: venue } = await load(getVenue((await params).slug));
   // Missing or not loaded: search engines must not keep such a page

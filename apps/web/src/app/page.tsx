@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { DistrictField } from '@/components/venue/district-field';
 import { SearchForm } from '@/components/venue/search-form';
 import { VenueGrid, VenueGridSkeleton } from '@/components/venue/venue-grid';
+import { WakingNotice } from '@/components/waking-notice';
 import { addDays, formatDate, todayInVietnam } from '@/lib/format';
 import { venuesHref } from '@/lib/venues/filters';
 import { getVenues, load, type Loaded } from '@/lib/venues/server-api';
@@ -21,6 +22,9 @@ export const metadata: Metadata = {
 };
 
 const HOME_LIMIT = 6;
+
+// The function may wait for a sleeping API (lib/venues/server-api.ts) and then render
+export const maxDuration = 90;
 
 export default async function HomePage() {
   // Render for each request: "today" and the free hours must not be fixed at build time
@@ -41,6 +45,7 @@ export default async function HomePage() {
       <Suspense
         fallback={
           <div className="flex flex-col gap-3">
+            <WakingNotice />
             <Skeleton className="h-7 w-64" />
             <VenueGridSkeleton count={3} />
           </div>

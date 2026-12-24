@@ -16,14 +16,15 @@ function pickPorts(count: number) {
   return execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' }).trim();
 }
 
-process.env.E2E_PORTS ??= pickPorts(2);
+process.env.E2E_PORTS ??= pickPorts(4);
 
-export const [API_PORT, WEB_PORT] = process.env.E2E_PORTS.split(',').map(Number) as [
-  number,
-  number,
-];
+export const [API_PORT, WEB_PORT, SLOW_API_PORT, SLOW_WEB_PORT] = process.env.E2E_PORTS.split(
+  ',',
+).map(Number) as [number, number, number, number];
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 export const API_URL = `http://localhost:${API_PORT}`;
+/** A second web server of the same build, whose pages read from an API that answers late. */
+export const SLOW_WEB_URL = `http://localhost:${SLOW_WEB_PORT}`;
 
 /** Runs a Node script without a shell, so that `kill()` reaches the server itself on Windows too. */
 export function startServer(script: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {

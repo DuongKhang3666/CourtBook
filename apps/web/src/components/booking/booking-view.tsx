@@ -104,7 +104,7 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
         </p>
       )}
 
-      <BookingFacts booking={booking} />
+      <BookingFacts booking={booking} status={status} />
       {page === 'detail' && <Payments booking={booking} />}
 
       {held && (
@@ -181,7 +181,8 @@ function Payments({ booking }: { booking: Booking }) {
           <li key={payment.id} className="tabular-nums">
             {formatDeadline(payment.createdAt)}: {formatMoney(payment.amount)},{' '}
             {PAYMENT_LABELS[payment.status].toLowerCase()}
-            {payment.status === 'REFUNDED' && ` ${formatMoney(payment.refundAmount)}`}
+            {(payment.status === 'REFUND_PENDING' || payment.status === 'REFUNDED') &&
+              ` ${formatMoney(payment.refundAmount)}`}
           </li>
         ))}
       </ul>

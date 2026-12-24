@@ -157,7 +157,6 @@
   box-shadow: 0 0 0 2px var(--cb-line);
 }
 
-/* Light stripes over a taken slot, so it differs by more than its color (spec 12.3) */
 /* Takes no room and is not read out until the delay is over (see components/waking-notice.tsx) */
 @utility appear-late {
   max-height: 0;
@@ -173,6 +172,7 @@
   }
 }
 
+/* Light stripes over a taken slot, so it differs by more than its color (spec 12.3) */
 @utility bg-hatch {
   background-image: repeating-linear-gradient(
     -45deg,

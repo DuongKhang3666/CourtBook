@@ -10,6 +10,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MY_BOOKINGS_PAGE_SIZE, useMyBookings } from '@/lib/booking/api';
 import { serverNow } from '@/lib/booking/grid-slots';
+import { moneyLines } from '@/lib/booking/money';
 import { displayStatus } from '@/lib/booking/status';
 import { MY_BOOKING_TABS, myBookingsHref } from '@/lib/booking/tabs';
 import {
@@ -150,6 +151,7 @@ function BookingCard({ booking, now }: { booking: Booking; now: number }) {
       <p className="tabular-nums">
         Tổng tiền <strong className="font-semibold">{formatMoney(booking.totalAmount)}</strong>
       </p>
+      <p className="type-caption tabular-nums">{moneyLines(booking, status).join(' ')}</p>
       {status === 'PENDING_PAYMENT' && booking.holdExpiresAt && (
         <p className="type-caption font-medium text-warning tabular-nums">
           Giữ chỗ đến {formatMinute(vietnamMoment(booking.holdExpiresAt).minute)}

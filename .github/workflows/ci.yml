@@ -34,3 +34,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+      # Browser tests. They build the web app again, because the API address is part of the build.
+      - run: pnpm --filter @courtbook/web exec playwright install --with-deps chromium
+      - run: pnpm test:e2e

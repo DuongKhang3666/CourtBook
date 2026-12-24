@@ -1,0 +1,23 @@
+import { execFileSync } from 'node:child_process';
+
+/**
+ * For the few things no API can do yet. Runs `psql` inside the database container, which saves a
+ * PostgreSQL driver in this package. Values go in as psql variables: `:'email'` is quoted by psql.
+ */
+function runSql(sql: string, variables: Record<string, string>) {
+  const { E2E_DB_CONTAINER, E2E_DB_USER, E2E_DB_NAME } = process.env;
+  const options = Object.entries(variables).flatMap(([name, value]) => ['-v', `${name}=${value}`]);
+  return execFileSync(
+    'docker',
+    [
+      ...['exec', '-i', E2E_DB_CONTAINER!, 'psql', '-U', E2E_DB_USER!, '-d', E2E_DB_NAME!],
+      ...['-v', 'ON_ERROR_STOP=1', '-At', ...options],
+    ],
+    { input: sql, encoding: 'utf8' },
+  ).trim();
+}
+
+export function lockAccount(email: string) {
+  const result = runSql(`UPDATE users SET is_active = false WHERE email = :'email';`, { email });
+  if (result !== 'UPDATE 1') throw new Error(`No account ${email}: ${result}`);
+}

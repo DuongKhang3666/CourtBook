@@ -1,4 +1,5 @@
 import {
+  BookingSource,
   BookingStatus,
   BookingTab,
   DEPOSIT_PERCENT_BELOW_THRESHOLD,
@@ -46,30 +47,36 @@ export function refundAmountOf(paidDeposit: number, percent: number): number {
   return Math.ceil((paidDeposit * percent) / 100);
 }
 
-type BookableCourt = {
-  venue: { openMinute: number; closeMinute: number };
-  priceRules: readonly PriceRule[];
-};
+type DayRange = Omit<QuoteRequest, 'courtId'>;
+type OpeningHours = { openMinute: number; closeMinute: number };
 
-/** Checks the time and calculates the money. Both the quote and the booking use this function. */
-export function priceBooking(
-  { venue, priceRules }: BookableCourt,
-  { date, startMinute, endMinute }: Omit<QuoteRequest, 'courtId'>,
+/** When a court may be taken. The same for customers, the counter and blocked hours. */
+export function checkTime(
+  { openMinute, closeMinute }: OpeningHours,
+  { date, startMinute, endMinute }: DayRange,
   now: Date,
 ) {
   const startAt = instantOf(date, startMinute);
   if (startAt <= now) throw refused('TIME_IN_PAST');
   if (!isBookableDate(date, now)) throw refused('TOO_FAR_AHEAD');
-  if (startMinute < venue.openMinute || endMinute > venue.closeMinute) {
-    throw refused('OUTSIDE_OPENING_HOURS');
-  }
+  if (startMinute < openMinute || endMinute > closeMinute) throw refused('OUTSIDE_OPENING_HOURS');
+  return { startAt, endAt: instantOf(date, endMinute) };
+}
+
+/** Checks the time and calculates the money. Both the quote and the booking use this function. */
+export function priceBooking(
+  { venue, priceRules }: { venue: OpeningHours; priceRules: readonly PriceRule[] },
+  range: DayRange,
+  now: Date,
+) {
+  const time = checkTime(venue, range, now);
+  const { date, startMinute, endMinute } = range;
   const price = priceRange(priceRules, dayTypeOf(date), startMinute, endMinute);
   if (!price) throw refused('PRICE_NOT_SET');
 
   const depositAmount = depositOf(price.totalAmount, endMinute - startMinute);
   return {
-    startAt,
-    endAt: instantOf(date, endMinute),
+    ...time,
     slots: price.slots,
     totalAmount: price.totalAmount,
     depositAmount,
@@ -123,11 +130,15 @@ export function tabFilter(tab: BookingTab, now: Date): Prisma.BookingWhereInput 
   }
 }
 
-/** What the customer gets back by cancelling at `now`, or null when that is not possible. */
+/**
+ * What the customer gets back when the booking is cancelled at `now`, or null when nobody can
+ * cancel it any more. The percentage depends on the time only when the customer cancels.
+ */
 export function cancellationAt(
   booking: StatusRow & { startAt: Date },
   payments: readonly { status: PaymentStatus; amount: number }[],
   now: Date,
+  refundPercent = refundPercentOf(booking.startAt, now),
 ): Booking['cancellation'] {
   const status = statusAt(booking, now);
   const isOpen = status === BookingStatus.PENDING_PAYMENT || status === BookingStatus.CONFIRMED;
@@ -135,6 +146,21 @@ export function cancellationAt(
 
   // At most one payment is SUCCESS. A second one (paid twice) goes back in full by itself.
   const paid = payments.find((payment) => payment.status === PaymentStatus.SUCCESS)?.amount ?? 0;
-  const refundPercent = refundPercentOf(booking.startAt, now);
   return { refundPercent, refundAmount: refundAmountOf(paid, refundPercent) };
+}
+
+/**
+ * The owner may mark a customer as absent from the start until the end of the game. After that
+ * the booking is COMPLETED, and the spec has no way from there to NO_SHOW. This is the only place
+ * that knows this rule.
+ */
+export function canMarkNoShow(
+  booking: StatusRow & { startAt: Date; source: BookingSource },
+  now: Date,
+): boolean {
+  return (
+    booking.source !== BookingSource.BLOCK && // nobody was expected
+    statusAt(booking, now) === BookingStatus.CONFIRMED &&
+    booking.startAt <= now
+  );
 }

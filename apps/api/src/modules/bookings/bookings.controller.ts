@@ -131,24 +131,26 @@ export class BookingsController {
   }
 
   @Post('bookings/:id/cancel')
-  @Roles('CUSTOMER')
+  @Roles('CUSTOMER', 'OWNER')
   @HttpCode(HttpStatus.OK)
-  @ApiCookieAuth()
   @ApiOperation({
-    summary: 'Cancel my booking before it starts',
+    summary: 'Cancel a booking before it starts: my own, or one at my venue',
     description:
-      'Part of the paid deposit goes back: 100% from 24 hours before the start, 50% from 6 ' +
-      'hours, otherwise nothing. The time of this request counts, and the answer has the final ' +
-      'refundAmount in payments. Cancelling again returns the same booking.',
+      'When the customer cancels, part of the paid deposit goes back: 100% from 24 hours before ' +
+      'the start, 50% from 6 hours, otherwise nothing. When the owner cancels it is always 100%. ' +
+      'The time of this request counts, and the answer has the final refundAmount in payments. ' +
+      'Cancelling again returns the same booking. Owners also cancel walk-ins and blocks here.',
   })
   @ApiParam({ name: 'id', description: 'Booking id' })
   @ApiOkResponse({ standardSchema: bookingSchema })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: the reason is too long' })
   @ApiUnauthorizedResponse({ description: 'UNAUTHORIZED: sign in first' })
-  @ApiForbiddenResponse({ description: 'Not a CUSTOMER' })
-  @ApiNotFoundResponse({ description: 'No such booking of mine' })
+  @ApiForbiddenResponse({ description: 'Neither CUSTOMER nor OWNER' })
+  @ApiNotFoundResponse({ description: 'No such booking of mine or at my venues' })
   @ApiConflictResponse({
-    description: 'BOOKING_STARTED, or INVALID_STATUS when the hold has expired',
+    description:
+      'BOOKING_STARTED. INVALID_STATUS: the hold has expired, or an owner cancels a booking that ' +
+      'the customer has not paid yet',
   })
   @ApiServiceUnavailableResponse({ description: 'DATABASE_UNAVAILABLE: overloaded, try again' })
   async cancel(
@@ -160,6 +162,6 @@ export class BookingsController {
     })
     body: CancelBookingRequest,
   ): Promise<Booking> {
-    return bookingSchema.parse(await this.bookings.cancel(user.id, id, body));
+    return bookingSchema.parse(await this.bookings.cancel(user, id, body));
   }
 }

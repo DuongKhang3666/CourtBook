@@ -3,7 +3,9 @@ import {
   BookingStatus,
   HOLD_MINUTES,
   MAX_PENDING_BOOKINGS,
+  OWNER_CANCEL_REFUND_PERCENT,
   PaymentStatus,
+  UserRole,
   type Booking,
   type CancelBookingRequest,
   type CreateBookingRequest,
@@ -167,11 +169,17 @@ export class BookingsService {
     return toBooking(booking, now);
   }
 
-  /** Cancels my own booking and decides what I get back (section 4 of the spec). */
-  cancel(userId: string, id: string, { reason }: CancelBookingRequest): Promise<Booking> {
+  /**
+   * Cancels a booking and decides what the customer gets back (section 4 of the spec). Customers
+   * cancel their own bookings, owners every booking and blocked hour at their venues.
+   */
+  cancel(user: User, id: string, { reason }: CancelBookingRequest): Promise<Booking> {
+    const byOwner = user.role === UserRole.OWNER;
+    const mine = byOwner ? { court: { venue: { ownerId: user.id } } } : { userId: user.id };
+
     return bookingTransaction(this.prisma, async (tx) => {
       const { courtId } = foundOrThrow(
-        await tx.booking.findFirst({ where: { id, userId }, select: { courtId: true } }),
+        await tx.booking.findFirst({ where: { id, ...mine }, select: { courtId: true } }),
       );
       // The IPN takes the same locks. Whichever comes second sees what the first one did: a
       // payment before the cancellation is refunded here, one after it by the IPN.
@@ -187,8 +195,12 @@ export class BookingsService {
       // A double click. The refund was decided the first time and must not change.
       if (status === BookingStatus.CANCELLED) return toBooking(booking, now);
       if (status === BookingStatus.EXPIRED) throw refused('INVALID_STATUS');
+      // The customer may be paying at this moment. In 10 minutes it is either paid or gone.
+      if (byOwner && status === BookingStatus.PENDING_PAYMENT) throw refused('INVALID_STATUS');
       // The same function has told the customer the amount before the button was pressed
-      const cancellation = cancellationAt(booking, booking.payments, now);
+      const cancellation = byOwner
+        ? cancellationAt(booking, booking.payments, now, OWNER_CANCEL_REFUND_PERCENT)
+        : cancellationAt(booking, booking.payments, now);
       if (!cancellation) throw refused('BOOKING_STARTED');
 
       // Nothing to give back: the payment stays SUCCESS, because the venue keeps the deposit

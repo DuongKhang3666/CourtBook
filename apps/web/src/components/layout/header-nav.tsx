@@ -29,14 +29,19 @@ export function HeaderNav() {
     return <Skeleton className="h-11 w-40" />;
   }
 
-  const links = navItemsFor(user?.role ?? null).map((item) => (
+  const links = navItemsFor(user?.role ?? null).map(({ href, label, icon: Icon }) => (
     <Link
-      key={item.href}
-      href={item.href}
-      aria-current={pathname === item.href ? 'page' : undefined}
-      className={buttonVariants({ variant: 'ghost' })}
+      key={href}
+      href={href}
+      aria-current={pathname === href ? 'page' : undefined}
+      className={buttonVariants({
+        variant: 'ghost',
+        className: `aria-[current]:underline aria-[current]:underline-offset-8 ${Icon ? 'max-sm:size-11 max-sm:px-0' : ''}`,
+      })}
     >
-      {item.label}
+      {Icon && <Icon aria-hidden="true" className="sm:hidden" strokeWidth={1.75} />}
+      {/* The label stays for screen readers when only the icon is shown */}
+      <span className={Icon ? 'max-sm:sr-only' : undefined}>{label}</span>
     </Link>
   ));
 
@@ -62,14 +67,14 @@ export function HeaderNav() {
       <Link
         href={authHref('/login', returnTo)}
         aria-current={pathname === '/login' ? 'page' : undefined}
-        className={buttonVariants({ variant: 'ghost', className: 'px-2 sm:px-4' })}
+        className={buttonVariants({ variant: 'ghost', className: 'px-2 max-sm:text-sm sm:px-4' })}
       >
         Đăng nhập
       </Link>
       <Link
         href={authHref('/register', returnTo)}
         aria-current={pathname === '/register' ? 'page' : undefined}
-        className={buttonVariants({ className: 'px-3 sm:px-4' })}
+        className={buttonVariants({ className: 'px-2 max-sm:text-sm sm:px-4' })}
       >
         Đăng ký
       </Link>

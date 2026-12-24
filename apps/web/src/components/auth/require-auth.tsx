@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { ErrorState } from '@/components/error-state';
+import { PageMessage } from '@/components/page-message';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getAccess } from '@/lib/auth/access';
@@ -46,13 +47,16 @@ export function RequireAuth({
       return <ErrorState message={error?.message ?? ''} onRetry={() => void refetch()} />;
     case 'forbidden':
       return (
-        <div className="flex flex-col items-start gap-3">
-          <h1 className="type-page-title">Bạn không có quyền xem trang này</h1>
-          <p>Trang này dành cho loại tài khoản khác.</p>
-          <Link href="/" className={buttonVariants()}>
-            Về trang chủ
-          </Link>
-        </div>
+        <PageMessage
+          title="Bạn không có quyền xem trang này"
+          actions={
+            <Link href="/" className={buttonVariants()}>
+              Về trang chủ
+            </Link>
+          }
+        >
+          Trang này dành cho loại tài khoản khác.
+        </PageMessage>
       );
     default:
       return (

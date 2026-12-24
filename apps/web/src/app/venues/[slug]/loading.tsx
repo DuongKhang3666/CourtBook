@@ -1,0 +1,28 @@
+import { Skeleton } from '@/components/ui/skeleton';
+
+/** Same boxes as the venue page. */
+export default function VenueLoading() {
+  return (
+    <div role="status" className="flex flex-col gap-6 md:gap-8">
+      <span className="sr-only">Đang tải thông tin cơ sở</span>
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-11 w-32" />
+        <Skeleton className="h-9 w-3/4 max-w-md" />
+        <Skeleton className="h-5 w-40" />
+      </div>
+      <div className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:items-start md:gap-6 lg:grid-cols-[26rem_minmax(0,1fr)]">
+        <Skeleton className="aspect-3/2" />
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-6 w-full" />
+          <Skeleton className="h-6 w-2/3" />
+          <Skeleton className="h-6 w-1/3" />
+        </div>
+      </div>
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="h-16" />
+        <Skeleton className="h-32" />
+      </div>
+    </div>
+  );
+}

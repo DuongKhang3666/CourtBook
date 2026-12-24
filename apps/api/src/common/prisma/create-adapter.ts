@@ -1,5 +1,13 @@
 import { PrismaPg } from '@prisma/adapter-pg';
+import { DatabaseClient } from './database-client';
 import { databaseSocket } from './database-socket';
+
+/**
+ * The driver stops waiting for an answer after this long, for example when the network went silent
+ * without closing the connection. Longer than a booking may wait for its locks (10 s).
+ * Set in the client because Neon's pooler rejects `statement_timeout` as a startup option.
+ */
+const QUERY_TIMEOUT_MS = 15_000;
 
 /**
  * The only way this app connects to PostgreSQL: every session runs in UTC.
@@ -15,6 +23,8 @@ export function createAdapter(databaseUrl: string, connectionTimeoutMillis: numb
   return new PrismaPg({
     ...utcConnection(databaseUrl),
     connectionTimeoutMillis,
+    query_timeout: QUERY_TIMEOUT_MS,
+    Client: DatabaseClient,
     stream: databaseSocket, // lets network errors be told apart from those of other calls
   });
 }

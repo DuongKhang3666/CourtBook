@@ -259,7 +259,7 @@ Tài khoản sandbox của người dùng dùng tên miền `sandbox.vnpaytest.v
 
 8. Commit xong mới trả `00`. Lỗi ngoài dự kiến thì rollback và trả `99`.
 
-VNPay gọi lại tối đa 10 lần, cách nhau 5 phút khi nhận `01`, `04`, `97`, `99` hoặc timeout. Vì vậy IPN **có thể đến sau khi hết 10 phút giữ chỗ** và có thể đến nhiều lần. Lưu mọi lần gọi vào `payment_events`.
+VNPay gọi lại tối đa 10 lần, cách nhau 5 phút khi nhận `01`, `04`, `97`, `99` hoặc timeout. Vì vậy IPN **có thể đến sau khi hết 10 phút giữ chỗ** và có thể đến nhiều lần. Lưu các lần gọi vào `payment_events`, tối đa 20 dòng cho mỗi payment và 20 dòng mỗi 24 giờ cho lần gọi không khớp payment nào: endpoint này công khai, không giới hạn thì người lạ làm đầy database được. Hết hạn mức thì vẫn xử lý và trả lời bình thường, chỉ không ghi thêm dòng.
 
 ---
 
@@ -337,7 +337,10 @@ Mọi trang có đủ trạng thái đang tải, rỗng và lỗi.
 **Công thức dashboard:**
 - Doanh thu = tổng tiền đơn `CONFIRMED` và `COMPLETED` + tiền cọc giữ lại từ đơn `NO_SHOW` và đơn đã hủy. Lọc theo ngày chơi. Đơn `CONFIRMED`, `COMPLETED` được coi là thu đủ, gồm cả phần trả tại sân.
 - Số đơn = đơn `ONLINE` và `WALK_IN` ở `CONFIRMED`, `COMPLETED`, `NO_SHOW`. Không đếm đơn hủy, hết hạn và `BLOCK`.
-- Tỷ lệ lấp đầy = giờ đã đặt (`ONLINE` + `WALK_IN`) / (giờ mở cửa − giờ `BLOCK`).
+- Tỷ lệ lấp đầy = giờ đã đặt (`ONLINE` + `WALK_IN`) / (giờ mở cửa − giờ `BLOCK`). "Đã đặt" tính các trạng thái như số đơn. Đếm theo ô 30 phút của từng sân.
+  - Giờ mở cửa lấy theo cài đặt hiện tại, kể cả cho ngày đã qua, vì database không lưu lịch sử.
+  - Sân tính từ ngày được tạo. Sân đã tắt chỉ tính khi có đơn trong kỳ.
+  - Ô đã đặt luôn nằm trong mẫu số, kể cả ngoài giờ mở cửa hiện tại, nên tỷ lệ không vượt 100%.
 
 ---
 

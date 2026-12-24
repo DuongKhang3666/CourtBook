@@ -23,8 +23,22 @@ export const HOLD_MINUTES = 10;
 export const MAX_PENDING_BOOKINGS = 2;
 
 /**
- * Refund when a customer cancels, best tier first: the first tier whose `minHoursBefore` is not
- * greater than the hours left applies. When the venue owner cancels, the refund is always 100%.
+ * Online customers pay only a deposit through VNPay and the rest at the venue. The percentage
+ * depends on the average price per hour of the booking: 30% below the threshold, 50% from it.
+ * Compare integers instead of dividing:
+ * `totalAmount * 60 >= DEPOSIT_THRESHOLD_PER_HOUR * lengthInMinutes`.
+ */
+export const DEPOSIT_THRESHOLD_PER_HOUR = 150_000;
+export const DEPOSIT_PERCENT_BELOW_THRESHOLD = 30;
+export const DEPOSIT_PERCENT_FROM_THRESHOLD = 50;
+
+/** The deposit is rounded up to a multiple of this, but never above the total. */
+export const DEPOSIT_ROUNDING = 1_000;
+
+/**
+ * Refund when a customer cancels, as a percentage of the deposit they paid, not of the total.
+ * Best tier first: the first tier whose `minHoursBefore` is not greater than the hours left applies.
+ * Customers cannot cancel once the start time has come.
  */
 export const REFUND_TIERS = [
   { minHoursBefore: 24, percent: 100 },
@@ -32,6 +46,7 @@ export const REFUND_TIERS = [
   { minHoursBefore: 0, percent: 0 },
 ] as const;
 
+/** When the venue owner cancels, the customer gets the whole deposit back. */
 export const OWNER_CANCEL_REFUND_PERCENT = 100;
 
 /** Start times suggested on a venue card. */

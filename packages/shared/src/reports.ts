@@ -21,7 +21,9 @@ const occupancyRateSchema = z.number().min(0).nullable();
 const reportFiguresSchema = z.object({
   from: dateSchema,
   to: dateSchema,
+  /** Includes the part paid at the venue, not only the deposits. */
   revenue: moneySchema,
+  /** ONLINE and WALK_IN bookings that are CONFIRMED, COMPLETED or NO_SHOW. */
   bookingCount: z.int().min(0),
   occupancyRate: occupancyRateSchema,
 });

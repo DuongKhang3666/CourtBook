@@ -39,23 +39,32 @@ export const bookingLengthError = {
   error: 'Mỗi lần đặt dài từ 1 đến 4 giờ.',
 };
 
+/** The money of one booking. Always calculated by the API. */
+export const bookingAmountsSchema = z.object({
+  totalAmount: moneySchema,
+  /** Paid through VNPay to confirm an ONLINE booking. 0 for WALK_IN and BLOCK. */
+  depositAmount: moneySchema,
+  /** totalAmount - depositAmount. Not tracked: it does not say whether it was already paid. */
+  payAtVenueAmount: moneySchema,
+});
+export type BookingAmounts = z.infer<typeof bookingAmountsSchema>;
+
 /** POST /bookings/quote */
 export const quoteRequestSchema = dayRangeSchema
   .extend({ courtId: idSchema })
   .refine(isBookingLengthValid, bookingLengthError);
 export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
 
-export const quoteResponseSchema = z.object({
+export const quoteResponseSchema = bookingAmountsSchema.extend({
   courtId: idSchema,
   startAt: instantSchema,
   endAt: instantSchema,
   slots: z.array(slotSchema.pick({ startMinute: true }).extend({ price: moneySchema })),
-  totalAmount: moneySchema,
 });
 export type QuoteResponse = z.infer<typeof quoteResponseSchema>;
 
 /**
- * POST /bookings. There is no amount on purpose: the API calculates the price itself.
+ * POST /bookings. There is no amount on purpose: the API calculates the price and deposit.
  * The customer name and phone come from the account.
  */
 export const createBookingRequestSchema = dayRangeSchema
@@ -68,6 +77,7 @@ export const bookingPaymentSchema = z.object({
   id: idSchema,
   txnRef: z.string(),
   status: paymentStatusSchema,
+  /** The deposit of the booking, not its total. */
   amount: moneySchema,
   refundAmount: moneySchema,
   createdAt: instantSchema,
@@ -77,14 +87,13 @@ export const bookingPaymentSchema = z.object({
 export type BookingPayment = z.infer<typeof bookingPaymentSchema>;
 
 /** A booking as its customer sees it: create, detail, cancel and "my bookings". */
-export const bookingSchema = z.object({
+export const bookingSchema = bookingAmountsSchema.extend({
   id: idSchema,
   code: z.string(),
   status: bookingStatusSchema,
   source: bookingSourceSchema,
   startAt: instantSchema,
   endAt: instantSchema,
-  totalAmount: moneySchema,
   holdExpiresAt: instantSchema.nullable(),
   note: z.string().nullable(),
   cancelledAt: instantSchema.nullable(),
@@ -102,7 +111,11 @@ export const bookingSchema = z.object({
   court: courtSchema,
   /** Newest first. A customer can retry, so one booking may have several attempts. */
   payments: z.array(bookingPaymentSchema),
-  /** What the customer gets back by cancelling now. Null when cancelling is not possible. */
+  /**
+   * What the customer gets back by cancelling now. The percentage applies to the deposit that was
+   * paid, so refundAmount is 0 before payment. Null when the customer cannot cancel, for example
+   * because the start time has come.
+   */
   cancellation: z
     .object({ refundPercent: z.int().min(0).max(100), refundAmount: moneySchema })
     .nullable(),

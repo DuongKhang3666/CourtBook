@@ -189,10 +189,15 @@ describe('database constraints', () => {
     it('has no deadlocks when each transaction locks the court first', async () => {
       const results = await Promise.allSettled(
         Array.from({ length: 100 }, () =>
-          prisma.$transaction(async (tx) => {
-            await tx.$queryRaw`SELECT id FROM courts WHERE id = ${courtId}::uuid FOR NO KEY UPDATE`;
-            await book('18:00', '19:00', {}, tx);
-          }),
+          prisma.$transaction(
+            async (tx) => {
+              await tx.$queryRaw`SELECT id FROM courts WHERE id = ${courtId}::uuid FOR NO KEY UPDATE`;
+              await book('18:00', '19:00', {}, tx);
+            },
+            // 100 transactions share 50 connections. By default Prisma gives up (P2028) when one
+            // does not get a connection within 2 seconds, which happens on a busy machine.
+            { maxWait: 30_000, timeout: 30_000 },
+          ),
         ),
       );
 

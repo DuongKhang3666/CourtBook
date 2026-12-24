@@ -6,6 +6,7 @@ import { ENV, type Env } from './config/env';
 import { AllExceptionsFilter } from './errors/all-exceptions.filter';
 import { checkOrigin } from './http/check-origin';
 import { requestId } from './http/request-id';
+import { securityHeaders } from './http/security-headers';
 
 export const API_PREFIX = 'api/v1';
 
@@ -15,10 +16,13 @@ export function configureApp(app: INestApplication) {
 
   // `request.ip` is read this many entries from the right of X-Forwarded-For. Entries further
   // left are written by the client and ignored. 0 means the header is not trusted at all.
-  (app.getHttpAdapter().getInstance() as Express).set('trust proxy', env.TRUST_PROXY_HOPS);
+  const express = app.getHttpAdapter().getInstance() as Express;
+  express.set('trust proxy', env.TRUST_PROXY_HOPS);
+  express.disable('x-powered-by'); // no need to say what the server runs
 
   // Order matters: the id comes first so that a rejected request has one too
   app.use(requestId);
+  app.use(securityHeaders);
   app.use(checkOrigin(env.WEB_ORIGIN));
   app.use(cookieParser());
   app.setGlobalPrefix(API_PREFIX);

@@ -27,4 +27,14 @@ services:
       - key: API_URL # https address of this service
         sync: false
       # TRUST_PROXY_HOPS is added in the dashboard after it has been measured (see README).
-      # VNP_* comes with milestone 6.
+      # VNPay sandbox (see README). Without them everything runs, only paying answers 503.
+      # Render asks for these only when the Blueprint is first created. On a service that already
+      # exists, add them by hand in the dashboard.
+      - key: VNP_TMN_CODE
+        sync: false
+      - key: VNP_HASH_SECRET
+        sync: false
+      - key: VNP_PAY_URL
+        sync: false
+      - key: VNP_RETURN_URL # <web address>/payment/result
+        sync: false

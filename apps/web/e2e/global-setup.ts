@@ -1,0 +1,68 @@
+import { execFileSync, type ChildProcess } from 'node:child_process';
+import { resolve } from 'node:path';
+import { startPostgres } from '../../api/test/helpers/postgres';
+import {
+  API_PORT,
+  API_URL,
+  assertPortIsFree,
+  startServer,
+  waitUntilReady,
+  WEB_PORT,
+  WEB_URL,
+} from './stack';
+
+const webRoot = resolve(__dirname, '..');
+const apiRoot = resolve(webRoot, '../api');
+const nextCli = resolve(webRoot, 'node_modules/next/dist/bin/next');
+
+/** Returns the function that stops everything again. */
+export default async function globalSetup() {
+  await assertPortIsFree(API_PORT);
+  await assertPortIsFree(WEB_PORT);
+
+  const database = await startPostgres();
+  const servers: ChildProcess[] = [];
+  const stop = async () => {
+    servers.forEach((server) => server.kill());
+    await database.stop();
+  };
+
+  try {
+    // Everything is set here, so a .env on the machine cannot change the tests. Fake values only.
+    const env = {
+      ...process.env,
+      NODE_ENV: 'production',
+      DATABASE_URL: database.getConnectionUri(),
+      JWT_ACCESS_SECRET: 'e2e-access-secret-0123456789-abcdef',
+      JWT_REFRESH_SECRET: 'e2e-refresh-secret-0123456789-abcdef',
+      WEB_ORIGIN: WEB_URL,
+      API_URL,
+      PORT: String(API_PORT),
+      TRUST_PROXY_HOPS: '0',
+      // All tests share one IP address. The limits have their own tests in the API.
+      RATE_LIMIT_ENABLED: 'false',
+      SCHEDULER_ENABLED: 'false',
+    } as const;
+
+    // The address of the API is written into the build, so an existing build cannot be reused
+    execFileSync(process.execPath, [nextCli, 'build'], { cwd: webRoot, env, stdio: 'inherit' });
+
+    const api = startServer('dist/main.js', [], apiRoot, env);
+    servers.push(api);
+    await waitUntilReady(api, `${API_URL}/api/v1/health`);
+
+    const web = startServer(nextCli, ['start', '-p', String(WEB_PORT)], webRoot, env);
+    servers.push(web);
+    await waitUntilReady(web, WEB_URL);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+
+  // Read by database.ts. The test processes get a copy of these variables.
+  process.env.E2E_DB_CONTAINER = database.getId();
+  process.env.E2E_DB_USER = database.getUsername();
+  process.env.E2E_DB_NAME = database.getDatabase();
+
+  return stop;
+}

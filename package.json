@@ -15,6 +15,7 @@
     "format": "prettier --write .",
     "typecheck": "pnpm setup:deps && pnpm -r typecheck",
     "test": "pnpm setup:deps && pnpm -r test",
+    "test:e2e": "pnpm setup:deps && pnpm --filter @courtbook/api build && pnpm --filter @courtbook/web test:e2e",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:generate": "pnpm --filter @courtbook/api db:generate",

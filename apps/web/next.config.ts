@@ -20,7 +20,13 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  turbopack: { root: repoRoot },
+  turbopack: {
+    root: repoRoot,
+    // The web app bundles the shared package from its source. Its build output is CommonJS (for
+    // the API), which pulls in a second copy of Zod that cannot be trimmed: every language of its
+    // error messages, about 40 KB after compression.
+    resolveAlias: { '@courtbook/shared': '../../packages/shared/src/index.ts' },
+  },
   // Both stop `next dev` from writing AGENTS.md, which would show up as an untracked file
   agentRules: false,
   experimental: { agentUpgrade: false },

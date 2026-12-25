@@ -1,0 +1,196 @@
+// What the owner's grid shows in each half hour: who has the court and where the booking came
+// from, always as an icon with words (spec 12.5).
+import { SLOT_MINUTES, type BookingSource, type Sport } from '@courtbook/shared';
+import { cn } from 'cn';
+import { Globe, Lock, Store, type LucideIcon } from 'lucide-react';
+import { SELECTED_CLASS, stateClassName } from '@/components/booking/court-cells';
+import type { GridCell } from '@/components/booking/slot-grid';
+import { STATUS_LABELS } from '@/lib/booking/status';
+import { formatDateFromToday, formatMinute, formatTimeRangeOfDay } from '@/lib/format';
+import type { OwnerCell, PlacedBooking } from '@/lib/owner/calendar';
+
+export const SOURCES: Record<BookingSource, { label: string; icon: LucideIcon }> = {
+  ONLINE: { label: 'Online', icon: Globe },
+  WALK_IN: { label: 'Tại quầy', icon: Store },
+  BLOCK: { label: 'Khóa giờ', icon: Lock },
+};
+
+export const FREE_REASONS = {
+  past: { short: 'Đã qua', long: 'Giờ này đã qua.' },
+  closed: { short: 'Không mở', long: 'Giờ này ngoài giờ mở cửa.' },
+  off: { short: 'Đã tắt', long: 'Sân đã tắt hoặc cơ sở không hoạt động, không nhận thêm đơn.' },
+  far: { short: 'Chưa mở', long: 'Chỉ tạo được đơn và khóa giờ trong 14 ngày tới.' },
+};
+
+/** The status is written only when it says something the calendar does not */
+export const statusNote = (booking: PlacedBooking) =>
+  booking.status === 'PENDING_PAYMENT'
+    ? 'Đang trả tiền'
+    : booking.status === 'NO_SHOW'
+      ? STATUS_LABELS.NO_SHOW
+      : null;
+
+export type OwnerPlace = {
+  court: { id: string; name: string; sport: Sport };
+  date: string;
+  minute: number;
+  cell: OwnerCell;
+} | null;
+
+function bookingClassName(booking: PlacedBooking) {
+  if (booking.source === 'BLOCK') return 'border-ink bg-court-cover bg-hatch text-ink';
+  if (booking.status === 'PENDING_PAYMENT') return 'border-dashed border-ink bg-card text-ink';
+  if (booking.status === 'NO_SHOW') return 'border-destructive bg-card text-ink';
+  if (booking.status === 'COMPLETED') return 'border-ink bg-court-cover text-ink';
+  return 'border-ink bg-card text-ink';
+}
+
+const idOf = (place: OwnerPlace) =>
+  place?.cell.kind === 'booking' ? place.cell.booking.id : (place?.cell.kind ?? null);
+
+/**
+ * `places` are the visual rows. A booking lies along a row in the day view (`along="row"`) and
+ * down a column in the week view, and is drawn as one block with its words at the start.
+ */
+export function buildOwnerCells({
+  places,
+  along,
+  today,
+  selected,
+  cellClassName,
+  onPick,
+}: {
+  places: OwnerPlace[][];
+  along: 'row' | 'column';
+  today: string;
+  selected: (place: NonNullable<OwnerPlace>) => boolean;
+  cellClassName: string;
+  onPick: (place: NonNullable<OwnerPlace>) => void;
+}): (GridCell | null)[][] {
+  const at = (row: number, column: number) => places[row]?.[column] ?? null;
+  const [down, right] = along === 'row' ? [0, 1] : [1, 0];
+  /** How many cells before this one belong to the same thing */
+  const behind = (row: number, column: number) => {
+    let count = 0;
+    while (
+      idOf(at(row - down * (count + 1), column - right * (count + 1))) === idOf(at(row, column))
+    )
+      count++;
+    return count;
+  };
+  const ahead = (row: number, column: number) => {
+    let count = 0;
+    while (
+      idOf(at(row + down * (count + 1), column + right * (count + 1))) === idOf(at(row, column))
+    )
+      count++;
+    return count;
+  };
+
+  return places.map((line, rowIndex) =>
+    line.map((place, columnIndex) => {
+      if (!place) return null;
+      const { court, date, minute, cell } = place;
+      const before = behind(rowIndex, columnIndex);
+      const after = ahead(rowIndex, columnIndex);
+      const chosen = selected(place);
+      const day = along === 'column' ? `${formatDateFromToday(date, today)}, ` : '';
+      let label = `${court.name}, ${day}${formatMinute(minute)} đến ${formatMinute(minute + SLOT_MINUTES)}, `;
+      let content: React.ReactNode = null;
+      let className: string;
+
+      if (cell.kind === 'booking') {
+        const { booking } = cell;
+        const { label: source, icon: Icon } = SOURCES[booking.source];
+        const name = booking.source === 'BLOCK' ? booking.note : booking.customerName;
+        const note = statusNote(booking);
+        label += [
+          booking.source === 'BLOCK' ? 'đã khóa' : `đơn ${source.toLowerCase()}`,
+          name,
+          note?.toLowerCase(),
+          `từ ${formatTimeRangeOfDay(booking.startMinute, booking.endMinute)}`,
+        ]
+          .filter(Boolean)
+          .join(', ');
+
+        const sourceLine = (
+          <span className="flex max-w-full items-center gap-1 font-semibold">
+            <Icon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2} />
+            {/* A block of one half hour is too narrow for both words */}
+            <span className="truncate">
+              {along === 'row' && booking.source === 'BLOCK' && after === 0 ? 'Khóa' : source}
+            </span>
+          </span>
+        );
+        if (along === 'row' && before === 0) {
+          // One label over the whole block, cut off at its end
+          content = (
+            <span
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 flex flex-col justify-center overflow-hidden px-1 text-left text-xs leading-4"
+              style={{ width: `${(after + 1) * 100}%` }}
+            >
+              {sourceLine}
+              {name && <span className="truncate">{name}</span>}
+              {note && <span className="truncate font-medium">{note}</span>}
+            </span>
+          );
+        } else if (along === 'column' && before < 2) {
+          // Cells of the week are low: the source in the first, the name or status in the next
+          const second = name || note;
+          content = (
+            <span className="flex w-full min-w-0 flex-col px-1 text-left text-xs leading-4">
+              {before === 0 ? (
+                <>
+                  {sourceLine}
+                  {second && <span className="truncate">{second}</span>}
+                </>
+              ) : (
+                name && note && <span className="truncate font-medium">{note}</span>
+              )}
+            </span>
+          );
+        }
+        const [start, end] =
+          along === 'row' ? ['border-l-2', 'border-r-2'] : ['border-t-2', 'border-b-2'];
+        className = cn(
+          along === 'row' ? 'border-y-2' : 'border-x-2',
+          before === 0 && start,
+          after === 0 && end,
+          bookingClassName(booking),
+          chosen && 'bg-ball',
+        );
+      } else if (cell.kind === 'free') {
+        label += chosen ? 'đang chọn' : 'còn trống';
+        className = chosen
+          ? cn(SELECTED_CLASS, 'border-2')
+          : stateClassName('AVAILABLE', court.sport);
+      } else {
+        label += FREE_REASONS[cell.kind].short.toLowerCase();
+        className = stateClassName('CLOSED', court.sport);
+        if (before === 0 && (along === 'row' || cell.kind !== 'past')) {
+          content = (
+            <span
+              className={cn(
+                'pointer-events-none absolute left-0 flex items-center justify-center text-xs whitespace-nowrap',
+                along === 'row' ? 'inset-y-0' : 'inset-x-0 top-1',
+              )}
+              style={along === 'row' ? { width: `${(after + 1) * 100}%` } : undefined}
+            >
+              {FREE_REASONS[cell.kind].short}
+            </span>
+          );
+        }
+      }
+
+      return {
+        key: `${court.id}:${date}:${minute}`,
+        label,
+        content,
+        selected: chosen,
+        disabled: cell.kind !== 'free' && cell.kind !== 'booking',
+        className: cn(cellClassName, className),
+        onActivate: () => onPick(place),
+      };
+    }),
+  );
+}

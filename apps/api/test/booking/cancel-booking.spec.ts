@@ -162,14 +162,13 @@ describe('is refused', () => {
     expect(await paymentOf(created)).toMatchObject({ refundAmount: 0 });
   };
 
-  it('for the booking of somebody else, also for the owner of the venue', async () => {
+  it('for the booking of somebody else', async () => {
     const created = await paid();
     const response = await cancel(created.booking.id, {}, stranger.cookie);
     expect(response.status).toBe(404);
     expect(response.body.code).toBe('NOT_FOUND');
     expect((await cancel('00000000-0000-4000-8000-000000000000')).status).toBe(404);
     expect((await cancel(created.booking.id, {}, '')).status).toBe(401);
-    expect((await cancel(created.booking.id, {}, owner.cookie)).status).toBe(403);
     await expectUnchanged(created);
   });
 

@@ -1,5 +1,5 @@
-import type { Booking } from '@courtbook/shared';
-import type { Prisma } from '../../generated/prisma/client';
+import type { Booking, OwnerBooking } from '@courtbook/shared';
+import type { Booking as BookingTableRow, Prisma } from '../../generated/prisma/client';
 import { cancellationAt, statusAt } from './booking-rules';
 
 export const bookingInclude = {
@@ -50,5 +50,17 @@ export function toBooking(row: BookingRow, now: Date): Booking {
     })),
     cancellation: cancellationAt(row, row.payments, now),
     serverTime: now.toISOString(),
+  };
+}
+
+/** The owner's view, with the name and phone of the customer. Never use it in a public route. */
+export function toOwnerBooking(row: BookingTableRow, now: Date): OwnerBooking {
+  return {
+    ...row,
+    status: statusAt(row, now),
+    startAt: row.startAt.toISOString(),
+    endAt: row.endAt.toISOString(),
+    holdExpiresAt: toText(row.holdExpiresAt),
+    payAtVenueAmount: row.totalAmount - row.depositAmount,
   };
 }

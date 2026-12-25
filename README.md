@@ -6,7 +6,7 @@ Web đặt sân cầu lông và pickleball cho ba vai trò: khách tìm sân, gi
 
 Next.js (App Router), NestJS, PostgreSQL, Prisma, Zod, pnpm workspaces, Docker, GitHub Actions.
 
-**Link demo:** chưa deploy. Muốn tự deploy: [docs/deploy.md](docs/deploy.md).
+**Link demo:** <https://court-book-lake.vercel.app> (máy chủ miễn phí ngủ khi rảnh, lần mở đầu có thể chờ khoảng 1 phút). Muốn tự deploy: [docs/deploy.md](docs/deploy.md).
 
 ## Tài khoản dùng thử
 
@@ -18,7 +18,7 @@ Có sau khi chạy `pnpm db:seed`. Toàn bộ dữ liệu là hư cấu.
 | Chủ sân  | `demo.chusan1@example.test` | `courtbook-demo`  |
 | Quản trị | `demo.admin@example.test`   | `courtbook-admin` |
 
-Mật khẩu quản trị này chỉ dùng ở máy cá nhân; seed lên database ở nơi khác bắt buộc đặt mật khẩu riêng.
+Khách và chủ sân dùng được cả trên link demo. Mật khẩu quản trị này chỉ dùng ở máy cá nhân; seed lên database ở nơi khác bắt buộc đặt mật khẩu riêng.
 
 ## Ảnh
 

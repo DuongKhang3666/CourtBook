@@ -33,7 +33,7 @@ https://<địa chỉ API trên Render>/api/v1/payments/vnpay/ipn
 
 Dùng địa chỉ **Render**, không phải địa chỉ Vercel: VNPay gọi thẳng API.
 
-Chỗ khai **chưa chắc chắn**. Tài liệu chính thức chỉ nói cần gửi URL này cho VNPay và URL phải là HTTPS. Vài nguồn không chính thức nói có thể tự sửa trong trang quản trị merchant sandbox, mục thông tin website (Terminal); với tài khoản dùng tên miền `sandbox.vnpaytest.vn`, thử đăng nhập trang quản trị ghi trong email đăng ký. Không thấy chỗ khai thì [liên hệ VNPay](https://sandbox.vnpaytest.vn/apis/contact/).
+Cách khai chắc chắn nhất: điền địa chỉ này vào ô **IPN URL** của [form đăng ký sandbox](https://sandbox.vnpaytest.vn/devreg/). Đã đăng ký mà chưa điền thì đăng ký thêm một website test, rồi thay `VNP_TMN_CODE` và `VNP_HASH_SECRET` bằng cặp mã mới trong email. Website cũ có thể sửa được trong [trang quản trị merchant](https://sandbox.vnpaytest.vn/merchantv2/), nhưng tài liệu chính thức không mô tả bước này.
 
 ## 4. Trả thử một đơn
 

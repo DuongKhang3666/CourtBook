@@ -218,6 +218,7 @@ Dừng: `Ctrl+C`, rồi `pnpm db:down` (dữ liệu vẫn còn). Trả tiền th
 - Hoàn tiền làm thủ công: hệ thống chỉ ghi nhận, không gọi API hoàn của VNPay.
 - Gói miễn phí của Render ngủ khi rảnh, lần mở đầu chờ khoảng 1 phút.
 - Lọc theo quận gộp các quận trùng tên ở hai thành phố.
+- Điểm Lighthouse mobile phần tốc độ khoảng 85; nội dung chính hiện sau khoảng 4 giây trên mạng 4G chậm giả lập, chưa đạt mục tiêu 2,5 giây.
 - Chưa thử trên Safari, Firefox và trình đọc màn hình thật.
 - Chưa thử với người dùng thật.
 - Giới hạn tần suất nằm trong bộ nhớ của một máy chủ; khởi động lại là mất.

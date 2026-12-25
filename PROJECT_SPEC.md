@@ -554,7 +554,11 @@ Tìm sân ─> Chi tiết và lưới giờ ─> Giữ chỗ ─> Thanh toán VN
 
 **Card cơ sở:** ảnh, tên, quận/huyện, môn, giá từ, và tối đa 3 giờ trống gần nhất. Chạm vào giờ sẽ mở thẳng lưới ở giờ đó.
 
-**Checkout:** một cột gồm thông tin đơn, chính sách hủy viết bằng ngày giờ cụ thể ("Hủy trước 18:00 T4 23/12 được hoàn 100%"), tổng tiền, tiền cọc trả ngay, phần còn lại trả tại sân, đồng hồ và nút "Thanh toán cọc 54.000đ". Có dòng ghi rõ đây là môi trường thử nghiệm, không trừ tiền thật.
+**Trang cơ sở trên điện thoại:** ảnh thu nhỏ cạnh địa chỉ để thấy giờ và giá ngay màn đầu. Hàng tab sân và dòng "Giá trong ô là giá mỗi 30 phút" dính trên cùng khi cuộn, đổi sân thì giữ nguyên vị trí giờ. Chỗ chính khách đang giữ hiện "Bạn giữ".
+
+**Đăng nhập giữa chừng:** nhắc giờ đã chọn và ghi rõ chỗ chưa được giữ.
+
+**Checkout:** đầu trang ghi "Trả cọc 63.000đ trước 11:22 để giữ sân." kèm nút trả, thấy ngay không cần cuộn. Bên dưới là một cột gồm thông tin đơn, chính sách hủy viết bằng ngày giờ cụ thể ("Hủy trước 18:00 T4 23/12 được hoàn 100%"), tổng tiền, tiền cọc trả ngay, phần còn lại trả tại sân, đồng hồ và nút "Thanh toán cọc 54.000đ". Có dòng ghi rõ đây là môi trường thử nghiệm, không trừ tiền thật.
 
 **Đồng hồ giữ chỗ:**
 - Tính từ `hold_expires_at` và giờ server, không tin đồng hồ máy khách.
@@ -638,7 +642,7 @@ Tìm sân ─> Chi tiết và lưới giờ ─> Giữ chỗ ─> Thanh toán VN
 - Mục tiêu WCAG 2.2 AA. Dùng được toàn bộ luồng đặt sân bằng bàn phím.
 - Form có `label` thật, lỗi nằm cạnh ô và nối bằng `aria-describedby`. Gửi lỗi thì focus vào ô sai đầu tiên.
 - Phóng to trang 200% vẫn dùng được.
-- Ảnh dùng `next/image` với kích thước cố định. Mục tiêu: LCP không quá 2,5 giây, CLS không quá 0,1, INP không quá 200ms.
+- Ảnh dùng `next/image` với kích thước cố định. Mục tiêu: LCP không quá 2,5 giây, CLS không quá 0,1, INP không quá 200ms. Đo ở đợt 8 bằng Lighthouse mobile: CLS đạt, LCP khoảng 4 giây, chưa đạt.
 
 ### 12.9. Làm phần nào ở milestone nào
 

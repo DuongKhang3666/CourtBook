@@ -28,7 +28,7 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useCurrentUser } from '@/lib/auth/session';
 import {
-  formatDateFromToday,
+  dayTitle,
   formatDuration,
   formatMinute,
   formatMoney,
@@ -37,7 +37,12 @@ import {
 import { useDraft } from '@/lib/forms/draft';
 import { useSingleFlight } from '@/lib/forms/single-flight';
 import { useCreateBlock, useCreateWalkIn, useWalkInQuote } from '@/lib/owner/api';
-import { firstMinuteAfter, walkInAllowed, type NewAt } from '@/lib/owner/calendar';
+import {
+  firstMinuteAfter,
+  walkInAllowed,
+  type NewAt,
+  type PickedRange,
+} from '@/lib/owner/calendar';
 
 export type EntryKind = 'walk-in' | 'block';
 
@@ -81,6 +86,7 @@ export function NewEntryForm({
   today,
   now,
   onCourtChange,
+  onRangeChange,
   onDone,
   onCancel,
 }: {
@@ -90,6 +96,8 @@ export function NewEntryForm({
   today: string;
   now: number;
   onCourtChange: (courtId: string) => void;
+  /** The court and times now chosen, null once the form is gone. Must stay the same function */
+  onRangeChange: (range: PickedRange | null) => void;
   onDone: (booking: OwnerBooking, kind: EntryKind) => void;
   onCancel: () => void;
 }) {
@@ -164,6 +172,11 @@ export function NewEntryForm({
     setErrorPlace(place);
     clearError();
   }
+
+  useEffect(() => {
+    onRangeChange({ courtId: at.courtId, date, startMinute, endMinute });
+  }, [at.courtId, date, startMinute, endMinute, onRangeChange]);
+  useEffect(() => () => onRangeChange(null), [onRangeChange]);
 
   const length = endMinute - startMinute;
   const priced =
@@ -260,7 +273,7 @@ export function NewEntryForm({
         />
       )}
 
-      <Field label="Sân" hint={`Ngày ${formatDateFromToday(at.date, today)}`}>
+      <Field label="Sân" hint={dayTitle(at.date, today)}>
         {(field) => (
           <Select
             {...field}

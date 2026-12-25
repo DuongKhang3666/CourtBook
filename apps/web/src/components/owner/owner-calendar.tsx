@@ -19,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import {
   addDays,
   dayAndMonth,
+  dayTitle,
   formatDateFromToday,
   formatDeadline,
   formatMoney,
@@ -33,6 +34,7 @@ import {
   shownMinutes,
   weekOf,
   type CalendarState,
+  type PickedRange,
 } from '@/lib/owner/calendar';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { useNow } from '@/lib/use-now';
@@ -106,6 +108,8 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
   const panelId = state.bookingId ?? (state.add ? 'new' : null);
   const [notice, setNotice] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  /** What the form for a free time has chosen, so that the grid marks all of it */
+  const [picked, setPicked] = useState<PickedRange | null>(null);
   /** The panel was opened here, so "Back" closes it again */
   const pushed = useRef(false);
   /** The cell to give the focus back to */
@@ -192,6 +196,7 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
               today={today}
               now={now}
               onCourtChange={(courtId) => go({ add: { ...state.add!, courtId } })}
+              onRangeChange={setPicked}
               onDone={created}
               onCancel={close}
             />
@@ -287,9 +292,7 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
           <h2 className="type-section-title">
             {view === 'week'
               ? `Tuần ${dayAndMonth(days[0]!)} đến ${dayAndMonth(days[6]!)}`
-              : formatDateFromToday(state.date, today).replace(/^./, (first) =>
-                  first.toUpperCase(),
-                )}
+              : dayTitle(state.date, today)}
           </h2>
           {venue.status !== 'ACTIVE' && (
             <p className="rounded-lg border-2 border-warning bg-card p-3">
@@ -323,6 +326,7 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
                     now={now}
                     venueActive={venue.status === 'ACTIVE'}
                     state={state}
+                    picked={picked}
                     onCourtChange={(courtId) => show({ courtId })}
                     onPick={pick}
                     onClear={close}
@@ -428,6 +432,7 @@ function CalendarGrid({
   now,
   venueActive,
   state,
+  picked,
   onCourtChange,
   onPick,
   onClear,
@@ -440,6 +445,7 @@ function CalendarGrid({
   now: number;
   venueActive: boolean;
   state: CalendarState;
+  picked: PickedRange | null;
   onCourtChange: (courtId: string) => void;
   onPick: GridData['onPick'];
   onClear: () => void;
@@ -469,6 +475,7 @@ function CalendarGrid({
     today,
     now,
     state,
+    picked,
     onPick,
     onClear,
   };

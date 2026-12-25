@@ -68,7 +68,7 @@ test('a booking made at the counter is taken for customers too', async ({
   await expect(form).toHaveCount(0);
   expect(sent).toHaveLength(1);
   const taken = cell(page, court, '08:00');
-  await expect(taken).toHaveAccessibleName(/đơn tại quầy, Khách Quầy, từ 08:00–09:30/);
+  await expect(taken).toHaveAccessibleName(/đơn tại quầy Khách Quầy, từ 08:00–09:30/);
   await expect(taken).toContainText('Tại quầy');
   await expect(taken).toBeFocused();
 
@@ -101,7 +101,7 @@ test('hours are blocked and opened again', async ({ page, court, browser }) => {
   await form.getByRole('button', { name: 'Khóa giờ' }).click();
   await expect(page.getByText(/Đã khóa 13:00–19:00/)).toBeVisible();
   const blocked = cell(page, court, '13:00');
-  await expect(blocked).toHaveAccessibleName(/đã khóa, Sửa mái, từ 13:00–19:00/);
+  await expect(blocked).toHaveAccessibleName(/đã khóa giờ Sửa mái, từ 13:00–19:00/);
   await expect(blocked).toContainText('Khóa giờ');
 
   const customer = await (await browser.newContext({ baseURL: WEB_URL })).newPage();
@@ -144,7 +144,7 @@ test('an hour a customer takes meanwhile is refused, and nothing typed is lost',
   await expect(form.getByRole('alert')).toContainText('vừa có người đặt');
   await expect(form.getByLabel('Tên khách')).toHaveValue('Anh Đến Sau');
   const taken = cell(page, court, '10:00');
-  await expect(taken).toHaveAccessibleName(/đơn online, .*đang trả tiền/);
+  await expect(taken).toHaveAccessibleName(/đơn online .*đang trả tiền/);
 
   // Somebody who is paying cannot be cancelled, so no button offers it
   await taken.click();
@@ -232,7 +232,7 @@ test('the calendar catches up, keeps the courts that are off, and takes a typed 
   // Coming back to the tab reads the calendar again
   await walkIn(page, court, 960);
   await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
-  await expect(cell(page, court, '16:00')).toHaveAccessibleName(/đơn tại quầy, Khách Quầy/);
+  await expect(cell(page, court, '16:00')).toHaveAccessibleName(/đơn tại quầy Khách Quầy/);
 
   const off = await page.request.patch(`/api/v1/owner/courts/${court.id}`, {
     headers: { Origin: WEB_URL },
@@ -334,7 +334,7 @@ test('a game that is running can still be written down at the counter', async ({
   await form.getByRole('button', { name: 'Tạo đơn tại quầy' }).click();
 
   await expect(page.getByText(/Đã tạo đơn CB\w{6} cho Khách Đang Chơi/)).toBeVisible();
-  await expect(now).toHaveAccessibleName(/đơn tại quầy, Khách Đang Chơi/);
+  await expect(now).toHaveAccessibleName(/đơn tại quầy Khách Đang Chơi/);
   await now.click();
   const panel = page.getByRole('region', { name: 'Chi tiết đơn' });
   await expect(panel.getByRole('button', { name: 'Đánh dấu không đến' })).toBeVisible();

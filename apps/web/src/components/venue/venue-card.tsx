@@ -87,6 +87,7 @@ export function VenueCard({
                   className={`text-line relative flex h-full min-h-11 flex-col items-center justify-center hover:underline focus-visible:z-10 ${SPORT_BACKGROUNDS[slot.sport]}`}
                 >
                   <span className="type-numeric">{formatMinute(slot.startMinute)}</span>
+                  {/* The space keeps the two words apart for tools that read what is shown */}{' '}
                   {twoSports && <span className="type-caption">{SPORT_LABELS[slot.sport]}</span>}
                 </Link>
               </li>

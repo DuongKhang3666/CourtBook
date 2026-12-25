@@ -14,6 +14,21 @@ import { addDays, vietnamMoment } from '@/lib/format';
 
 export type NewAt = { courtId: string; date: string; minute: number };
 
+/** The court and times chosen for a new booking or block */
+export type PickedRange = { courtId: string; date: string; startMinute: number; endMinute: number };
+
+export const isPicked = (
+  range: PickedRange | null,
+  courtId: string,
+  date: string,
+  minute: number,
+) =>
+  range !== null &&
+  range.courtId === courtId &&
+  range.date === date &&
+  range.startMinute <= minute &&
+  minute < range.endMinute;
+
 export type CalendarState = {
   venueId: string | null;
   date: string;

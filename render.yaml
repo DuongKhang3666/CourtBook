@@ -26,8 +26,8 @@ services:
         sync: false
       - key: API_URL # https address of this service
         sync: false
-      # TRUST_PROXY_HOPS is added in the dashboard after it has been measured (see README).
-      # VNPay sandbox (see README). Without them everything runs, only paying answers 503.
+      # TRUST_PROXY_HOPS is added in the dashboard after it has been measured (see docs/deploy.md).
+      # VNPay sandbox (see docs/vnpay.md). Without them everything runs, only paying answers 503.
       # Render asks for these only when the Blueprint is first created. On a service that already
       # exists, add them by hand in the dashboard.
       - key: VNP_TMN_CODE

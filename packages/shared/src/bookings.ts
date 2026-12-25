@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_BOOKING_MINUTES, MIN_BOOKING_MINUTES } from './constants';
-import { bookingSourceSchema, bookingStatusSchema, paymentStatusSchema } from './enums';
+import { UserRole, bookingSourceSchema, bookingStatusSchema, paymentStatusSchema } from './enums';
 import {
   dateSchema,
   idSchema,
@@ -93,6 +93,11 @@ export const bookingSchema = bookingAmountsSchema.extend({
   note: z.string().nullable(),
   cancelledAt: instantSchema.nullable(),
   cancelReason: z.string().nullable(),
+  /**
+   * Which side cancelled, never who exactly. Null when the booking is not cancelled, and for old
+   * bookings where nobody wrote it down.
+   */
+  cancelledBy: z.enum([UserRole.CUSTOMER, UserRole.OWNER]).nullable(),
   createdAt: instantSchema,
   venue: z.object({
     id: idSchema,

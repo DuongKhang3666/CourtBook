@@ -90,10 +90,12 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  refreshTokens   RefreshToken[]
-  venues          Venue[]
-  bookings        Booking[]      @relation("BookingCustomer")
-  createdBookings Booking[]      @relation("BookingCreator")
+  refreshTokens     RefreshToken[]
+  venues            Venue[]
+  bookings          Booking[]      @relation("BookingCustomer")
+  createdBookings   Booking[]      @relation("BookingCreator")
+  cancelledBookings Booking[]      @relation("BookingCanceller")
+  completedRefunds  Payment[]
 
   @@map("users")
 }
@@ -218,16 +220,20 @@ model Booking {
   customerPhone String?       @map("customer_phone")
   note          String?
   cancelledAt   DateTime?     @map("cancelled_at") @db.Timestamptz
+  // Null when nobody cancelled it, and for bookings cancelled before this column existed.
+  // Needs a cancelled_at (CHECK).
+  cancelledById String?       @map("cancelled_by") @db.Uuid
   cancelReason  String?       @map("cancel_reason")
   // The customer for ONLINE, the owner for WALK_IN and BLOCK
   createdById   String        @map("created_by") @db.Uuid
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  court     Court     @relation(fields: [courtId], references: [id], onDelete: Restrict)
-  user      User?     @relation("BookingCustomer", fields: [userId], references: [id], onDelete: Restrict)
-  createdBy User      @relation("BookingCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  payments  Payment[]
+  court       Court     @relation(fields: [courtId], references: [id], onDelete: Restrict)
+  user        User?     @relation("BookingCustomer", fields: [userId], references: [id], onDelete: Restrict)
+  createdBy   User      @relation("BookingCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy User?     @relation("BookingCanceller", fields: [cancelledById], references: [id], onDelete: Restrict)
+  payments    Payment[]
 
   // Availability, owner calendar and reports: bookings of some courts between two dates
   @@index([courtId, startAt])
@@ -253,11 +259,15 @@ model Payment {
   refundAmount  Int           @default(0) @map("refund_amount")
   paidAt        DateTime?     @map("paid_at") @db.Timestamptz
   refundedAt    DateTime?     @map("refunded_at") @db.Timestamptz
+  // The admin who sent the money back. Null for refunds done before this column existed.
+  // Needs a refunded_at (CHECK).
+  refundedById  String?       @map("refunded_by") @db.Uuid
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  booking Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
-  events  PaymentEvent[]
+  booking    Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  refundedBy User?          @relation(fields: [refundedById], references: [id], onDelete: Restrict)
+  events     PaymentEvent[]
 
   // Payment attempts of one booking
   @@index([bookingId])

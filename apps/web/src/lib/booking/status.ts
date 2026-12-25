@@ -66,3 +66,9 @@ export function holdAnnouncement(milliseconds: number) {
   if (milliseconds <= 5 * 60_000) return 'Còn dưới 5 phút để giữ chỗ.';
   return '';
 }
+
+/** Which side cancelled (the API never says who exactly, and not for old bookings). */
+export function cancelledText({ cancelledBy }: Pick<Booking, 'cancelledBy'>) {
+  if (cancelledBy === null) return 'Đã hủy';
+  return cancelledBy === 'CUSTOMER' ? 'Bạn đã hủy' : 'Chủ sân đã hủy';
+}

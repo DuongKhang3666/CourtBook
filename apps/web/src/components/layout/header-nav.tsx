@@ -1,5 +1,6 @@
 'use client';
 
+import { cn } from 'cn';
 import { RotateCw } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
@@ -9,6 +10,22 @@ import { authHref } from '@/lib/auth/return-path';
 import { useCurrentUser } from '@/lib/auth/session';
 import { AccountMenu } from './account-menu';
 import { navItemsFor } from './nav-items';
+
+// Written out in full, so that Tailwind finds the classes
+const LAYOUTS = {
+  few: {
+    link: 'max-sm:size-11 max-sm:px-0',
+    icon: 'sm:hidden',
+    label: 'max-sm:sr-only',
+    name: 'max-[26rem]:sr-only',
+  },
+  many: {
+    link: 'max-md:size-11 max-md:px-0',
+    icon: 'md:hidden',
+    label: 'max-md:sr-only',
+    name: 'max-md:sr-only',
+  },
+};
 
 /** The right side of the header. Depends on who is logged in. */
 export function HeaderNav() {
@@ -29,7 +46,10 @@ export function HeaderNav() {
     return <Skeleton className="h-11 w-40" />;
   }
 
-  const links = navItemsFor(user?.role ?? null).map(({ href, label, icon: Icon }) => (
+  const items = navItemsFor(user?.role ?? null);
+  // Owners and the admin have more entries: they keep to icons up to a wider screen
+  const layout = items.length > 2 ? LAYOUTS.many : LAYOUTS.few;
+  const links = items.map(({ href, label, icon: Icon }) => (
     <Link
       key={href}
       href={href}
@@ -38,12 +58,17 @@ export function HeaderNav() {
       }
       className={buttonVariants({
         variant: 'ghost',
-        className: `aria-[current]:underline aria-[current]:underline-offset-8 ${Icon ? 'max-sm:size-11 max-sm:px-0' : ''}`,
+        className: cn(
+          'shrink-0 aria-[current]:underline aria-[current]:underline-offset-8',
+          Icon && layout.link,
+          // Four icons do not fit a phone of 360px. The name of the site leads to the search too
+          items.length > 3 && href === '/venues' && 'max-sm:hidden',
+        ),
       })}
     >
-      {Icon && <Icon aria-hidden="true" className="sm:hidden" strokeWidth={1.75} />}
+      {Icon && <Icon aria-hidden="true" className={layout.icon} strokeWidth={1.75} />}
       {/* The label stays for screen readers when only the icon is shown */}
-      <span className={Icon ? 'max-sm:sr-only' : undefined}>{label}</span>
+      <span className={Icon ? layout.label : undefined}>{label}</span>
     </Link>
   ));
 
@@ -51,7 +76,7 @@ export function HeaderNav() {
     return (
       <>
         {links}
-        <AccountMenu user={user} />
+        <AccountMenu user={user} nameClassName={layout.name} />
       </>
     );
   }

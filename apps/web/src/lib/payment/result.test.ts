@@ -1,11 +1,5 @@
 import type { BookingStatus, PaymentStatus } from '@courtbook/shared';
-import {
-  cameAfterStart,
-  isUnsettled,
-  paymentResult,
-  type Attempt,
-  type PaymentResult,
-} from './result';
+import { isUnsettled, paymentResult, type Attempt, type PaymentResult } from './result';
 
 const attemptOf = (status: PaymentStatus | 'NONE') =>
   status === 'NONE' ? undefined : ({ status, paidAt: null } as Attempt);
@@ -27,7 +21,8 @@ const TABLE: Record<BookingStatus, Row> = {
     NONE: ['confirming', 'failed'],
     PENDING: ['confirming', 'failed'],
     SUCCESS: ['confirming', 'confirming'],
-    FAILED: ['failed', 'failed'],
+    // VNPay may report a failure first and the money later: then the money counts
+    FAILED: ['confirming', 'failed'],
     REFUND_PENDING: ['refund', 'refund'],
     REFUNDED: ['refunded', 'refunded'],
   },
@@ -38,12 +33,13 @@ const TABLE: Record<BookingStatus, Row> = {
     ...every('cancelled'),
     NONE: ['confirming', 'cancelled'],
     PENDING: ['confirming', 'cancelled'],
+    FAILED: ['confirming', 'cancelled'],
   },
   EXPIRED: {
     NONE: ['confirming', 'expired'],
     PENDING: ['confirming', 'expired'],
     SUCCESS: ['confirming', 'confirming'],
-    FAILED: ['expired', 'expired'],
+    FAILED: ['confirming', 'expired'],
     REFUND_PENDING: ['refund', 'refund'],
     REFUNDED: ['refunded', 'refunded'],
   },
@@ -73,12 +69,4 @@ it('keeps asking only while something can still arrive', () => {
   expect(isUnsettled('failed', attemptOf('PENDING'))).toBe(true);
   expect(isUnsettled('failed', attemptOf('FAILED'))).toBe(false);
   expect(isUnsettled('confirmed', attemptOf('SUCCESS'))).toBe(false);
-});
-
-it.each([
-  ['2026-12-25T10:59:59.000Z', false],
-  ['2026-12-25T11:00:00.000Z', true],
-  [null, false],
-])('money paid at %s came after the 11:00 start: %s', (paidAt, after) => {
-  expect(cameAfterStart({ paidAt } as Attempt, '2026-12-25T11:00:00.000Z')).toBe(after);
 });

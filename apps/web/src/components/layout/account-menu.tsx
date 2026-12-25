@@ -2,13 +2,14 @@
 
 import { Popover } from '@base-ui/react/popover';
 import type { User } from '@courtbook/shared';
+import { cn } from 'cn';
 import { ChevronDown, LogOut, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useLogout } from '@/lib/auth/session';
 import { ROLE_LABELS } from './nav-items';
 
 /** Name button in the header that opens the account details and the logout button. */
-export function AccountMenu({ user }: { user: User }) {
+export function AccountMenu({ user, nameClassName }: { user: User; nameClassName: string }) {
   const logout = useLogout();
   // Stays locked after success too, while the browser loads the home page
   const loggingOut = logout.isPending || logout.isSuccess;
@@ -16,12 +17,13 @@ export function AccountMenu({ user }: { user: User }) {
   return (
     <Popover.Root>
       <Popover.Trigger
-        render={<Button variant="outline" className="max-w-full min-w-0 max-sm:px-2" />}
+        // Gives way first when the row is full: the name gets shorter
+        render={<Button variant="outline" className="min-w-0 shrink max-sm:px-2" />}
       >
         <UserRound aria-hidden="true" strokeWidth={1.75} />
         <span className="sr-only">Tài khoản: </span>
-        {/* No room for a name on the narrowest phones; it stays the label of the button */}
-        <span className="max-w-24 truncate max-[26rem]:sr-only min-[26rem]:max-w-32 sm:max-w-64">
+        {/* No room for a name on narrow screens; it stays the label of the button */}
+        <span className={cn('max-w-32 min-w-0 truncate lg:max-w-64', nameClassName)}>
           {user.fullName}
         </span>
         <ChevronDown aria-hidden="true" strokeWidth={1.75} />

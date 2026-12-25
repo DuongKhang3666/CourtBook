@@ -152,7 +152,7 @@ test.describe('signed in', () => {
   });
 
   test('money that came too late is promised back, without a date', async ({ page }) => {
-    let booking = fakeBooking({
+    const booking = fakeBooking({
       status: 'EXPIRED',
       cancellation: null,
       payments: [
@@ -163,16 +163,12 @@ test.describe('signed in', () => {
 
     await page.goto(watch(booking, '&paid=1'));
     await expect(main(page)).toContainText(
-      'Tiền đến sau khi hết giờ giữ và sân đã có người đặt. Bạn sẽ được hoàn 100%.',
+      'Khoản tiền này không dùng được cho đơn, bạn sẽ được hoàn 100%.',
     );
     await expect(main(page)).toContainText('Chờ hoàn 54.000đ.');
     await expect(main(page)).toContainText('không về ngay');
     await expect(page.getByRole('link', { name: 'Xem đơn' })).toBeVisible();
-
-    // The same when the start time has passed: nobody else needs to have booked it then
-    booking = { ...booking, startAt: new Date(Date.now() - 3_600_000).toISOString() };
-    await page.reload();
-    await expect(main(page)).toContainText('Tiền đến sau khi đã tới giờ chơi.');
+    await expect(page.getByRole('button', { name: 'Thanh toán lại' })).toHaveCount(0);
   });
 
   test('opened again days later it tells how the booking stands', async ({ page }) => {

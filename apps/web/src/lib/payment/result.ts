@@ -29,8 +29,10 @@ export function paymentResult(
 ): PaymentResult {
   if (status === 'CONFIRMED') return 'confirmed';
   if (status === 'COMPLETED' || status === 'NO_SHOW') return 'past';
-  // Also for an expired or cancelled booking: the money may still be on its way
-  if (reportedPaid && (!attempt || attempt.status === 'PENDING')) return 'confirming';
+  // Also for an expired or cancelled booking: the money may still be on its way. A failed attempt
+  // too: VNPay may report a failure first and the money later, so paying again would pay twice
+  const open = !attempt || attempt.status === 'PENDING' || attempt.status === 'FAILED';
+  if (reportedPaid && open) return 'confirming';
   if (status === 'CANCELLED') return 'cancelled';
   if (attempt?.status === 'REFUND_PENDING') return 'refund';
   if (attempt?.status === 'REFUNDED') return 'refunded';
@@ -42,7 +44,3 @@ export function paymentResult(
 /** Whether the page should keep asking: something can still arrive for this attempt. */
 export const isUnsettled = (result: PaymentResult, attempt: Attempt | undefined) =>
   result === 'confirming' || attempt?.status === 'PENDING';
-
-/** The money arrives too late for two reasons (spec 6.2), and each has its own sentence. */
-export const cameAfterStart = (attempt: Attempt, startAt: string) =>
-  attempt.paidAt !== null && Date.parse(attempt.paidAt) >= Date.parse(startAt);

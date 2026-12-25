@@ -98,6 +98,7 @@ function newBooking(slot: TakenSlot, id: string, random: Random, usedCodes: Set<
     customerPhone: null,
     note: null,
     cancelledAt: null,
+    cancelledById: null,
     cancelReason: null,
     createdById: venue.ownerId,
     createdAt: startAt,
@@ -130,7 +131,9 @@ function writeDownWalkIn(draft: BookingDraft, isRegular: boolean, random: Random
   const luck = isRegular ? 0 : random.between(1, 40);
   if (luck === 1 && start < today) draft.miss();
   else if (luck === 2) {
-    draft.cancel(random.time(booking.createdAt.getTime(), latest).getTime(), 'Khách gọi báo hủy.');
+    // The customer calls, but it is the owner who presses the button
+    const cancelledAt = random.time(booking.createdAt.getTime(), latest).getTime();
+    draft.cancel(cancelledAt, booking.createdById, 'Khách gọi báo hủy.');
   } else draft.keep();
 }
 

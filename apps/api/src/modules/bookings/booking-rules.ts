@@ -6,6 +6,8 @@ import {
   DEPOSIT_PERCENT_FROM_THRESHOLD,
   DEPOSIT_ROUNDING,
   DEPOSIT_THRESHOLD_PER_HOUR,
+  MAX_ADVANCE_DAYS,
+  MAX_BLOCK_ADVANCE_DAYS,
   PaymentStatus,
   REFUND_TIERS,
   type Booking,
@@ -50,31 +52,40 @@ export function refundAmountOf(paidDeposit: number, percent: number): number {
 type DayRange = Omit<QuoteRequest, 'courtId'>;
 type OpeningHours = { openMinute: number; closeMinute: number };
 
-/** When a court may be taken. The same for customers, the counter and blocked hours. */
+const maxAdvanceDaysOf = (source: BookingSource) =>
+  source === BookingSource.BLOCK ? MAX_BLOCK_ADVANCE_DAYS : MAX_ADVANCE_DAYS;
+
+/** When a court may be taken. */
 export function checkTime(
   { openMinute, closeMinute }: OpeningHours,
   { date, startMinute, endMinute }: DayRange,
+  source: BookingSource,
   now: Date,
 ) {
   const startAt = instantOf(date, startMinute);
-  if (startAt <= now) throw refused('TIME_IN_PAST');
-  if (!isBookableDate(date, now)) throw refused('TOO_FAR_AHEAD');
+  const endAt = instantOf(date, endMinute);
+  // People at the counter may already be playing when the owner writes them down
+  const deadline = source === BookingSource.WALK_IN ? endAt : startAt;
+  if (deadline <= now) throw refused('TIME_IN_PAST');
+  if (!isBookableDate(date, now, maxAdvanceDaysOf(source))) throw refused('TOO_FAR_AHEAD');
   if (startMinute < openMinute || endMinute > closeMinute) throw refused('OUTSIDE_OPENING_HOURS');
-  return { startAt, endAt: instantOf(date, endMinute) };
+  return { startAt, endAt };
 }
 
 /** Checks the time and calculates the money. Both the quote and the booking use this function. */
 export function priceBooking(
   { venue, priceRules }: { venue: OpeningHours; priceRules: readonly PriceRule[] },
   range: DayRange,
+  source: BookingSource,
   now: Date,
 ) {
-  const time = checkTime(venue, range, now);
+  const time = checkTime(venue, range, source, now);
   const { date, startMinute, endMinute } = range;
   const price = priceRange(priceRules, dayTypeOf(date), startMinute, endMinute);
   if (!price) throw refused('PRICE_NOT_SET');
 
-  const depositAmount = depositOf(price.totalAmount, endMinute - startMinute);
+  const depositAmount =
+    source === BookingSource.ONLINE ? depositOf(price.totalAmount, endMinute - startMinute) : 0;
   return {
     ...time,
     slots: price.slots,

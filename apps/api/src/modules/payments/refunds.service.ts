@@ -5,7 +5,7 @@ import {
   type AdminRefundListResponse,
   type RefundStatus,
 } from '@courtbook/shared';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { foundOrThrow } from '../auth/ownership';
@@ -26,6 +26,7 @@ const refundInclude = {
       user: { select: { id: true, fullName: true, email: true, phone: true } },
     },
   },
+  refundedBy: { select: { fullName: true } },
 } satisfies Prisma.PaymentInclude;
 
 type RefundRow = Prisma.PaymentGetPayload<{ include: typeof refundInclude }>;
@@ -38,6 +39,7 @@ function toAdminRefund({ id, booking, ...payment }: RefundRow): AdminRefund {
     status: payment.status as RefundStatus, // both queries below only return these two
     paidAt: payment.paidAt?.toISOString() ?? null,
     refundedAt: payment.refundedAt?.toISOString() ?? null,
+    refundedBy: payment.refundedBy?.fullName ?? null,
     booking: {
       ...bookingFields,
       startAt: booking.startAt.toISOString(),
@@ -56,8 +58,6 @@ function toAdminRefund({ id, booking, ...payment }: RefundRow): AdminRefund {
  */
 @Injectable()
 export class RefundsService {
-  private readonly logger = new Logger(RefundsService.name);
-
   constructor(private readonly prisma: PrismaService) {}
 
   /** Those still to do first, and among them the oldest payment. */
@@ -79,13 +79,11 @@ export class RefundsService {
 
   async complete(adminId: string, paymentId: string): Promise<AdminRefund> {
     // The status is part of the WHERE, so checking and changing are one step: of two admins
-    // clicking at once only the first one writes, and `refundedAt` stays as it was
-    const { count } = await this.prisma.payment.updateMany({
+    // clicking at once only the first one writes, and its name and time stay
+    await this.prisma.payment.updateMany({
       where: { id: paymentId, status: PaymentStatus.REFUND_PENDING },
-      data: { status: PaymentStatus.REFUNDED, refundedAt: new Date() },
+      data: { status: PaymentStatus.REFUNDED, refundedAt: new Date(), refundedById: adminId },
     });
-    // There is no column for who did it, so at least the log knows
-    if (count > 0) this.logger.log(`Refund of payment ${paymentId} completed by admin ${adminId}`);
 
     const payment = foundOrThrow(
       await this.prisma.payment.findUnique({ where: { id: paymentId }, include: refundInclude }),

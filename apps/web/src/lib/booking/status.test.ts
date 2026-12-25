@@ -1,4 +1,10 @@
-import { cancellationPolicy, displayStatus, formatCountdown, holdAnnouncement } from './status';
+import {
+  cancellationPolicy,
+  cancelledText,
+  displayStatus,
+  formatCountdown,
+  holdAnnouncement,
+} from './status';
 
 const at = (instant: string) => Date.parse(instant);
 
@@ -51,4 +57,12 @@ it('counts the hold down and announces only three moments', () => {
   expect(holdAnnouncement(299_000)).toBe(holdAnnouncement(121_000));
   expect(holdAnnouncement(120_000)).toContain('2 phút');
   expect(holdAnnouncement(0)).toContain('hết');
+});
+
+it.each([
+  ['CUSTOMER', 'Bạn đã hủy'],
+  ['OWNER', 'Chủ sân đã hủy'],
+  [null, 'Đã hủy'],
+] as const)('a booking cancelled by %s reads "%s"', (cancelledBy, text) => {
+  expect(cancelledText({ cancelledBy })).toBe(text);
 });

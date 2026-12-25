@@ -92,14 +92,12 @@ const race = <A, B>(number: number, a: () => PromiseLike<A>, b: () => PromiseLik
     sleep(Math.max(0, 7 - number) * 4).then(b),
   ]);
 
-const walkIn = (server: TestApp) =>
-  api(server, owner.cookie)
+const walkIn = (server: TestApp, cookie = owner.cookie) =>
+  api(server, cookie)
     .post(`owner/courts/${courtId}/walk-ins`)
     .send({ ...range, customerName: 'Anh Tư' });
-const block = (server: TestApp, startMinute: number, endMinute: number) =>
-  api(server, owner.cookie)
-    .post(`owner/courts/${courtId}/blocks`)
-    .send({ date, startMinute, endMinute });
+const block = (server: TestApp, startMinute: number, endMinute: number, cookie = owner.cookie) =>
+  api(server, cookie).post(`owner/courts/${courtId}/blocks`).send({ date, startMinute, endMinute });
 const cancel = (server: TestApp, id: string, cookie: string) =>
   api(server, cookie).post(`bookings/${id}/cancel`);
 const noShow = (server: TestApp, id: string, cookie: string) =>
@@ -177,6 +175,23 @@ it('blocks an evening only when nobody has booked a part of it', () =>
     return 'booked';
   }));
 
+it('never blocks the rest of a game that is being written down', async () => {
+  // 18:05, and somebody plays since 18:00
+  freezeTime(new Date(start.getTime() + 5 * 60_000));
+  const cookie = await cookieFor(app, owner.id);
+  await repeat(async (number) => {
+    const answers = await race(
+      number,
+      () => walkIn(app, cookie),
+      () => block(secondApp, 1110, 1200, cookie),
+    );
+    expect(countAnswers(answers)).toEqual({ '201': 1, '409 SLOT_TAKEN': 1 });
+    const [winner, ...others] = await prisma.booking.findMany();
+    expect(others).toEqual([]);
+    return winner!.source;
+  });
+});
+
 it('gives the hour to the counter or to a late payment, never to both', () =>
   repeat(async (number) => {
     const { booking, payment } = await unpaid({
@@ -232,10 +247,14 @@ it('refunds once when the owner and the customer cancel together', async () => {
     expect(answers.map(({ status }) => status)).toEqual([200, 200]);
     const [status, payment] = await stateOf(booking.id);
     expect(status).toBe('CANCELLED');
-    expect(['REFUND_PENDING 24000', 'REFUND_PENDING 48000']).toContain(payment);
-    // Both are told the same amount, the one that was saved
+    // The amount fits to whoever is written down, and both are told the same
+    const row = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    const byOwner = row.cancelledById === owner.id;
+    expect(row.cancelledById).toBe(byOwner ? owner.id : customer.id);
+    expect(payment).toBe(byOwner ? 'REFUND_PENDING 48000' : 'REFUND_PENDING 24000');
     for (const { body } of answers) {
       expect(`${body.payments[0].status} ${body.payments[0].refundAmount}`).toBe(payment);
+      expect(body.cancelledBy).toBe(byOwner ? 'OWNER' : 'CUSTOMER');
     }
     return payment!;
   });

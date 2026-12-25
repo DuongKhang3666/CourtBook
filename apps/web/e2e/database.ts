@@ -31,3 +31,18 @@ export function endHolds(email: string) {
   );
   if (!/^UPDATE [1-9]/.test(result)) throw new Error(`No holds of ${email}: ${result}`);
 }
+
+/**
+ * Moves a booking to the last full hour that is over: the owner may only mark a game that has
+ * started as missed, and no API takes a booking in the past.
+ */
+export function playAnHourAgo(code: string) {
+  const result = runSql(
+    `UPDATE bookings SET
+       start_at = date_trunc('hour', now()) - interval '2 hours',
+       end_at = date_trunc('hour', now()) - interval '1 hour'
+     WHERE code = :'code';`,
+    { code },
+  );
+  if (result !== 'UPDATE 1') throw new Error(`No booking ${code}: ${result}`);
+}

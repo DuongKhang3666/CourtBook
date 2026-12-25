@@ -13,8 +13,9 @@ let app: TestApp;
 /** A second server on the same database. */
 let secondApp: TestApp;
 let prisma: PrismaService;
-let admin: { id: string; cookie: string };
-let secondAdmin: { id: string; cookie: string };
+type Admin = { id: string; cookie: string; fullName: string };
+let admin: Admin;
+let secondAdmin: Admin;
 let owner: { id: string; cookie: string };
 let customer: Customer;
 let venue: Awaited<ReturnType<typeof createVenue>>;
@@ -26,8 +27,13 @@ beforeAll(async () => {
   secondApp = await createTestApp(container.getConnectionUri());
   await Promise.all([app.listen(0), secondApp.listen(0)]);
   prisma = app.get(PrismaService);
-  admin = await signUp(app, 'admin@example.test', 'ADMIN');
-  secondAdmin = await signUp(app, 'admin2@example.test', 'ADMIN');
+  const newAdmin = async (email: string, fullName: string): Promise<Admin> => {
+    const user = await signUp(app, email, 'ADMIN');
+    await prisma.user.update({ where: { id: user.id }, data: { fullName } });
+    return { ...user, fullName };
+  };
+  admin = await newAdmin('admin@example.test', 'Trần Thu Hà');
+  secondAdmin = await newAdmin('admin2@example.test', 'Lê Quang Minh');
   owner = await signUp(app, 'owner@example.test', 'OWNER');
   venue = await createVenue(app, owner.id);
   [customer] = (await createCustomers(app, 1)) as [Customer];
@@ -66,18 +72,20 @@ const complete = (paymentId: string, cookie = admin.cookie, server = app) =>
   api(server, cookie).post(`admin/refunds/${paymentId}/complete`);
 
 it('shows what an admin needs to send the money back', async () => {
-  const payment = await due();
+  const payment = await due({ responseCode: '07' });
   expect(await list()).toEqual({
     items: [
       {
         paymentId: payment.id,
         txnRef: payment.txnRef,
         providerTxnNo: '14226112',
+        responseCode: '07',
         status: 'REFUND_PENDING',
         amount: 30_000,
         refundAmount: 15_000,
         paidAt: '2026-12-20T03:00:00.000Z',
         refundedAt: null,
+        refundedBy: null,
         booking: {
           id: booking.id,
           code: booking.code,
@@ -123,11 +131,18 @@ it('marks a refund as done, once', async () => {
   const payment = await due();
   const other = await due();
   const first = await complete(payment.id).expect(200);
-  expect(first.body).toMatchObject({ paymentId: payment.id, status: 'REFUNDED', amount: 30_000 });
+  expect(first.body).toMatchObject({
+    paymentId: payment.id,
+    status: 'REFUNDED',
+    amount: 30_000,
+    refundedBy: admin.fullName,
+  });
   expect(Math.abs(Date.parse(first.body.refundedAt) - Date.now())).toBeLessThan(5_000);
 
   const second = await complete(payment.id, secondAdmin.cookie).expect(200);
   expect(second.body).toEqual(first.body);
+  const saved = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
+  expect(saved.refundedById).toBe(admin.id);
   // Nothing else has changed, and the customer sees it too
   expect(await prisma.payment.findUniqueOrThrow({ where: { id: other.id } })).toEqual(other);
   const { body } = await api(app, customer.cookie).get(`bookings/${booking.id}`).expect(200);
@@ -146,8 +161,9 @@ it('writes one time when many admins press the button together', async () => {
     );
     expect(countAnswers(answers)).toEqual({ '200': 8 });
     const saved = await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
-    expect(new Set(answers.map(({ body }) => body.refundedAt))).toEqual(
-      new Set([saved.refundedAt!.toISOString()]),
+    const { fullName } = [admin, secondAdmin].find(({ id }) => id === saved.refundedById)!;
+    expect(new Set(answers.map(({ body }) => `${body.refundedAt} ${body.refundedBy}`))).toEqual(
+      new Set([`${saved.refundedAt!.toISOString()} ${fullName}`]),
     );
   }
 });

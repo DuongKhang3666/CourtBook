@@ -145,8 +145,15 @@ export const pageSchema = <T extends z.ZodType>(item: T) =>
 // Rules that compare two fields. Usage: `.refine(isMinuteRangeValid, minuteRangeError)`.
 // `path` tells the form which input to show the message next to.
 
+type DateRange = { from: string; to: string };
+
+// Zod also checks the range when one of the dates is wrong. That input already has its own message,
+// and comparing it would add a second one that makes no sense.
+const hasWrongDate = ({ from, to }: DateRange) =>
+  !dateSchema.safeParse(from).success || !dateSchema.safeParse(to).success;
+
 /** `YYYY-MM-DD` strings sort in date order, so they can be compared as text. */
-export const isDateRangeValid = (range: { from: string; to: string }) => range.from <= range.to;
+export const isDateRangeValid = (range: DateRange) => hasWrongDate(range) || range.from <= range.to;
 export const dateRangeError = {
   path: ['to'],
   error: 'Ngày kết thúc không được trước ngày bắt đầu.',
@@ -155,10 +162,9 @@ export const dateRangeError = {
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /** Both dates count: from 1 to 31 December is 31 days. */
-export const isDateRangeWithin =
-  (maxDays: number) =>
-  ({ from, to }: { from: string; to: string }) =>
-    (Date.parse(to) - Date.parse(from)) / MS_PER_DAY + 1 <= maxDays;
+export const isDateRangeWithin = (maxDays: number) => (range: DateRange) =>
+  hasWrongDate(range) ||
+  (Date.parse(range.to) - Date.parse(range.from)) / MS_PER_DAY + 1 <= maxDays;
 export const dateRangeTooLongError = (maxDays: number) => ({
   path: ['to'],
   error: `Chỉ xem được tối đa ${maxDays} ngày mỗi lần.`,

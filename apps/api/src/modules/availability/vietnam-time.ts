@@ -24,12 +24,14 @@ export const vietnamDateOf = (instant: Date) => vietnamClockOf(instant).slice(0,
 export const vietnamTimestampOf = (instant: Date) =>
   vietnamClockOf(instant).replace(/\D/g, '').slice(0, 14);
 
-/** Today and the next 14 days. */
-export function isBookableDate(date: string, now: Date): boolean {
+/** Today and the next days, 14 unless said otherwise. */
+export function isBookableDate(
+  date: string,
+  now: Date,
+  maxAdvanceDays: number = MAX_ADVANCE_DAYS,
+): boolean {
   const today = vietnamDateOf(now);
-  const last = new Date(Date.parse(today) + MAX_ADVANCE_DAYS * MS_PER_DAY)
-    .toISOString()
-    .slice(0, 10);
+  const last = new Date(Date.parse(today) + maxAdvanceDays * MS_PER_DAY).toISOString().slice(0, 10);
   // YYYY-MM-DD strings sort in date order
   return date >= today && date <= last;
 }

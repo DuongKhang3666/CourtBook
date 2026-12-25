@@ -12,7 +12,7 @@ import { foundOrThrow } from '../auth/ownership';
 import { refused } from '../bookings/booking-errors';
 import { statusAt } from '../bookings/booking-rules';
 import { bookingTransaction, lockBooking } from '../bookings/booking-transaction';
-import { hashSecretOf, isPaid, payloadOf, paymentUrlOf, vnpayConfigOf } from './vnpay';
+import { codesOf, hashSecretOf, isPaid, payloadOf, paymentUrlOf, vnpayConfigOf } from './vnpay';
 import { hasValidSignature } from './vnpay-signature';
 
 /**
@@ -99,7 +99,7 @@ export class PaymentsService {
     });
     return {
       signatureValid: true,
-      reportedSuccess: isPaid(callback.data),
+      reportedSuccess: isPaid(codesOf(callback.data)),
       bookingId: payment?.bookingId ?? null,
       txnRef,
     };

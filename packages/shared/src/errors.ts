@@ -33,6 +33,9 @@ export const BUSINESS_ERROR_MESSAGES = {
   // The customer or the venue owner tries to cancel at or after the start time
   BOOKING_STARTED: 'Đã đến giờ chơi nên không hủy được đơn này.',
 
+  // Payment. 503: the server has no VNPay account
+  PAYMENT_UNAVAILABLE: 'Thanh toán online đang tạm ngưng. Vui lòng thử lại sau.',
+
   // The booking, payment or venue is not in a status that allows this action
   INVALID_STATUS: 'Trạng thái hiện tại không cho phép thao tác này. Vui lòng tải lại trang.',
 

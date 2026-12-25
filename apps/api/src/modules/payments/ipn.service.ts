@@ -18,7 +18,7 @@ import {
   lockCourt,
   lockPayment,
 } from '../bookings/booking-transaction';
-import { hashSecretOf, isPaid, isPaidButSuspected, payloadOf } from './vnpay';
+import { codesOf, hashSecretOf, isPaid, isPaidButSuspected, payloadOf } from './vnpay';
 import { hasValidSignature } from './vnpay-signature';
 
 type RspCode = VnpayIpnResponse['RspCode'];
@@ -109,7 +109,8 @@ export class IpnService {
     });
     if (Number(callback.vnp_Amount) !== payment.amount * 100) return '04';
 
-    const tookMoney = isPaid(callback) || isPaidButSuspected(callback);
+    const codes = codesOf(callback);
+    const tookMoney = isPaid(codes) || isPaidButSuspected(codes);
     // VNPay may report a failure first and the money later. Then the money counts. The other way
     // round nothing changes, and a payment that is settled with money never changes either.
     const isOpen =
@@ -122,7 +123,7 @@ export class IpnService {
     let result: Prisma.PaymentUpdateInput;
     if (!tookMoney) {
       result = { status: PaymentStatus.FAILED };
-    } else if (isPaid(callback) && (await this.confirm(tx, payment.booking, now))) {
+    } else if (isPaid(codes) && (await this.confirm(tx, payment.booking, now))) {
       result = { status: PaymentStatus.SUCCESS, paidAt: now };
     } else {
       // The money was taken but cannot pay for the booking. An admin sends all of it back.
@@ -136,7 +137,7 @@ export class IpnService {
       where: { id: paymentId },
       data: {
         ...result,
-        responseCode: callback.vnp_ResponseCode,
+        ...codes, // with the status, so they always belong to the call that decided it
         providerTxnNo: callback.vnp_TransactionNo,
       },
     });

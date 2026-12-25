@@ -77,7 +77,8 @@ export class PaymentsController {
   })
   @ApiTooManyRequestsResponse({ description: 'More than 30 requests in 1 minute' })
   @ApiServiceUnavailableResponse({
-    description: 'VNPay is not configured, or the API is overloaded',
+    description:
+      'PAYMENT_UNAVAILABLE: VNPay is not configured. DATABASE_UNAVAILABLE: overloaded, try again',
   })
   async create(
     @CurrentUser() user: User,
@@ -118,7 +119,7 @@ export class PaymentsController {
   })
   @ApiVnpayQuery()
   @ApiOkResponse({ standardSchema: vnpayReturnResponseSchema })
-  @ApiServiceUnavailableResponse({ description: 'VNPay is not configured' })
+  @ApiServiceUnavailableResponse({ description: 'PAYMENT_UNAVAILABLE: VNPay is not configured' })
   async readReturn(@Req() request: Request): Promise<VnpayReturnResponse> {
     return vnpayReturnResponseSchema.parse(await this.payments.readReturn(rawQueryOf(request)));
   }

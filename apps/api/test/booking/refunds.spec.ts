@@ -80,6 +80,7 @@ it('shows what an admin needs to send the money back', async () => {
         txnRef: payment.txnRef,
         providerTxnNo: '14226112',
         responseCode: '07',
+        isSuspected: true,
         status: 'REFUND_PENDING',
         amount: 30_000,
         refundAmount: 15_000,

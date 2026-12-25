@@ -6,6 +6,8 @@ import {
   type CreateBlockRequest,
   type CreateWalkInRequest,
   type OwnerBooking,
+  type QuoteResponse,
+  type WalkInQuoteRequest,
 } from '@courtbook/shared';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -23,7 +25,7 @@ import {
   lockBooking,
   lockCourt,
 } from './booking-transaction';
-import { toOwnerBooking } from './booking.mapper';
+import { toOwnerBooking, toQuote } from './booking.mapper';
 
 const courtSelect = {
   isActive: true,
@@ -93,6 +95,17 @@ export class OwnerBookingsService {
     };
   }
 
+  /** What a walk-in costs. Like `BookingsService.quote`, but for games that have started too. */
+  async quoteWalkIn(
+    ownerId: string,
+    courtId: string,
+    range: WalkInQuoteRequest,
+    now = new Date(),
+  ): Promise<QuoteResponse> {
+    const court = await this.findMyCourt(this.prisma, ownerId, courtId);
+    return toQuote(courtId, priceBooking(court, range, BookingSource.WALK_IN, now));
+  }
+
   /** A customer at the counter or on the phone, who pays everything at the venue. */
   createWalkIn(
     ownerId: string,
@@ -100,8 +113,8 @@ export class OwnerBookingsService {
     { customerName, customerPhone, note, ...range }: CreateWalkInRequest,
   ): Promise<OwnerBooking> {
     return this.take(ownerId, courtId, (court, now) => {
-      const { startAt, endAt, totalAmount } = priceBooking(court, range, now);
       const source = BookingSource.WALK_IN;
+      const { startAt, endAt, totalAmount } = priceBooking(court, range, source, now);
       return { source, startAt, endAt, totalAmount, customerName, customerPhone, note };
     });
   }
@@ -112,12 +125,21 @@ export class OwnerBookingsService {
     courtId: string,
     { note, ...range }: CreateBlockRequest,
   ): Promise<OwnerBooking> {
-    return this.take(ownerId, courtId, (court, now) => ({
-      source: BookingSource.BLOCK,
-      ...checkTime(court.venue, range, now),
-      totalAmount: 0,
-      note,
-    }));
+    return this.take(ownerId, courtId, (court, now) => {
+      const source = BookingSource.BLOCK;
+      return { source, ...checkTime(court.venue, range, source, now), totalAmount: 0, note };
+    });
+  }
+
+  private async findMyCourt(db: Prisma.TransactionClient, ownerId: string, courtId: string) {
+    const court = foundOrThrow(
+      await db.court.findFirst({
+        where: { id: courtId, venue: { ownerId } },
+        select: courtSelect,
+      }),
+    );
+    if (!court.isActive || court.venue.status !== 'ACTIVE') throw refused('COURT_UNAVAILABLE');
+    return court;
   }
 
   /** Takes hours of my court at once, without a hold. The steps are those of section 6.1. */
@@ -127,20 +149,12 @@ export class OwnerBookingsService {
     detailsOf: (court: CourtRow, now: Date) => Details,
   ): Promise<OwnerBooking> {
     return bookingTransaction(this.prisma, async (tx) => {
-      foundOrThrow(
-        await tx.court.findFirst({
-          where: { id: courtId, venue: { ownerId } },
-          select: { id: true },
-        }),
-      );
+      // Before the lock, so that nobody can hold up the court of somebody else
+      await this.findMyCourt(tx, ownerId, courtId);
       await lockCourt(tx, courtId);
-      // Read after the lock: whoever had it may have changed the prices or taken minutes
+      // Again after it: whoever had the lock may have changed the prices or taken minutes
       const now = new Date();
-      const court = await tx.court.findUniqueOrThrow({
-        where: { id: courtId },
-        select: courtSelect,
-      });
-      if (!court.isActive || court.venue.status !== 'ACTIVE') throw refused('COURT_UNAVAILABLE');
+      const court = await this.findMyCourt(tx, ownerId, courtId);
 
       const details = detailsOf(court, now);
       await expireOverdueHolds(tx, { courtId, ...details }, now);

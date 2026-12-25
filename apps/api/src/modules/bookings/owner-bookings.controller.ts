@@ -5,12 +5,16 @@ import {
   createWalkInRequestSchema,
   idParamSchema,
   ownerBookingSchema,
+  quoteResponseSchema,
+  walkInQuoteRequestSchema,
   type CalendarQuery,
   type CalendarResponse,
   type CreateBlockRequest,
   type CreateWalkInRequest,
   type OwnerBooking,
+  type QuoteResponse,
   type User,
+  type WalkInQuoteRequest,
 } from '@courtbook/shared';
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import {
@@ -33,9 +37,9 @@ import { ZodValidationPipe } from '../../common/validation/zod-validation.pipe';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import { OwnerBookingsService } from './owner-bookings.service';
 
-const NOT_FREE =
-  'SLOT_TAKEN, COURT_UNAVAILABLE (switched off, or the venue is not ACTIVE), TIME_IN_PAST, ' +
-  'TOO_FAR_AHEAD or OUTSIDE_OPENING_HOURS';
+const NOT_ALLOWED =
+  'COURT_UNAVAILABLE (switched off, or the venue is not ACTIVE), TIME_IN_PAST, TOO_FAR_AHEAD, ' +
+  'OUTSIDE_OPENING_HOURS';
 const OVERLOADED = 'DATABASE_UNAVAILABLE: overloaded, try again';
 
 @ApiTags('owner')
@@ -67,17 +71,44 @@ export class OwnerBookingsController {
     return calendarResponseSchema.parse(await this.bookings.calendar(user.id, id, query));
   }
 
+  @Post('courts/:id/walk-ins/quote')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Price of a walk-in',
+    description:
+      'Also for a game that has started, which POST /bookings/quote refuses. Does not check ' +
+      'whether the range is still free.',
+  })
+  @ApiParam({ name: 'id', description: 'Court id' })
+  @ApiOkResponse({ standardSchema: quoteResponseSchema })
+  @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: not 1 to 4 hours' })
+  @ApiNotFoundResponse({ description: 'No such court of mine' })
+  @ApiConflictResponse({ description: `${NOT_ALLOWED} or PRICE_NOT_SET` })
+  async quoteWalkIn(
+    @CurrentUser() user: User,
+    @Param(new ZodValidationPipe(idParamSchema)) { id }: { id: string },
+    @Body({
+      schema: walkInQuoteRequestSchema,
+      pipes: [new ZodValidationPipe(walkInQuoteRequestSchema)],
+    })
+    body: WalkInQuoteRequest,
+  ): Promise<QuoteResponse> {
+    return quoteResponseSchema.parse(await this.bookings.quoteWalkIn(user.id, id, body));
+  }
+
   @Post('courts/:id/walk-ins')
   @RateLimit(60, 60)
   @ApiOperation({
     summary: 'Book for a customer at the counter',
-    description: 'CONFIRMED at once and without a deposit. The API calculates the price.',
+    description:
+      'CONFIRMED at once and without a deposit. The game may have started, but not ended. The ' +
+      'API calculates the price, always for the whole range.',
   })
   @ApiParam({ name: 'id', description: 'Court id' })
   @ApiCreatedResponse({ standardSchema: ownerBookingSchema })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: not 1 to 4 hours, or no name' })
   @ApiNotFoundResponse({ description: 'No such court of mine' })
-  @ApiConflictResponse({ description: `${NOT_FREE}. PRICE_NOT_SET: an hour has no price` })
+  @ApiConflictResponse({ description: `SLOT_TAKEN, ${NOT_ALLOWED} or PRICE_NOT_SET` })
   @ApiTooManyRequestsResponse({ description: 'More than 60 requests in 1 minute' })
   @ApiServiceUnavailableResponse({ description: OVERLOADED })
   async createWalkIn(
@@ -96,13 +127,15 @@ export class OwnerBookingsController {
   @RateLimit(60, 60)
   @ApiOperation({
     summary: 'Block hours of a court, for example for repairs',
-    description: 'Up to all opening hours of a day. Unblock with POST /bookings/:id/cancel.',
+    description:
+      'Up to all opening hours of a day, at most 90 days ahead. Unblock with ' +
+      'POST /bookings/:id/cancel.',
   })
   @ApiParam({ name: 'id', description: 'Court id' })
   @ApiCreatedResponse({ standardSchema: ownerBookingSchema })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: the end is not after the start' })
   @ApiNotFoundResponse({ description: 'No such court of mine' })
-  @ApiConflictResponse({ description: NOT_FREE })
+  @ApiConflictResponse({ description: `SLOT_TAKEN, ${NOT_ALLOWED}` })
   @ApiTooManyRequestsResponse({ description: 'More than 60 requests in 1 minute' })
   @ApiServiceUnavailableResponse({ description: OVERLOADED })
   async createBlock(

@@ -1,7 +1,7 @@
 // What only a browser can tell: what a line of the grid cuts through, what is marked while a time
 // is chosen, and what happens to a page that stays open past midnight.
 import { expect, type Page } from '@playwright/test';
-import { daysFromToday } from './booking-mocks';
+import { daysFromToday, mockAvailability, venueDetail } from './booking-mocks';
 import { fillLogin } from './helpers';
 import { cell, test } from './live-booking';
 
@@ -34,10 +34,13 @@ test('no grid line runs through the words of the hours that are over', async ({ 
   await page.goto(`/owner/calendar?venue=${venueId}&date=${daysFromToday(-1)}`);
   await expectWordsOnTheirOwnGround(page, 'Đã qua');
 
-  // The customer's grid draws the same words the same way
+  // The customer's grid draws the same words the same way. It takes "over" from the clock of the
+  // server, so that one is stood in for: the same hours are over whenever this test runs
   await page.context().clearCookies();
-  await page.clock.setFixedTime(new Date(`${daysFromToday(0)}T23:45:00+07:00`));
-  await page.goto('/venues/pickleball-sao-khue');
+  const day = daysFromToday(3);
+  const venue = await venueDetail(page, 'pickleball-sao-khue');
+  await mockAvailability(page, venue, { today: day, clock: '18:10' });
+  await page.goto(`/venues/pickleball-sao-khue?date=${day}`);
   await page.getByRole('button', { name: /^Hiện giờ đã qua/ }).click();
   await expectWordsOnTheirOwnGround(page, 'Đã qua');
 });

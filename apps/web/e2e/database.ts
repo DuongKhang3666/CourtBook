@@ -34,15 +34,19 @@ export function endHolds(email: string) {
 
 /**
  * Moves a booking to the last full hour that is over: the owner may only mark a game that has
- * started as missed, and no API takes a booking in the past.
+ * started as missed, and no API takes a booking in the past. Returns the new start, so that the
+ * test does not read a clock a second time and get another hour.
  */
 export function playAnHourAgo(code: string) {
   const result = runSql(
     `UPDATE bookings SET
        start_at = date_trunc('hour', now()) - interval '2 hours',
        end_at = date_trunc('hour', now()) - interval '1 hour'
-     WHERE code = :'code';`,
+     WHERE code = :'code'
+     RETURNING extract(epoch FROM start_at)::bigint;`,
     { code },
   );
-  if (result !== 'UPDATE 1') throw new Error(`No booking ${code}: ${result}`);
+  const [start, tag] = result.split(/\r?\n/);
+  if (tag !== 'UPDATE 1') throw new Error(`No booking ${code}: ${result}`);
+  return new Date(Number(start) * 1000);
 }

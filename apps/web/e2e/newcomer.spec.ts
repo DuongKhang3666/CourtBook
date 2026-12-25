@@ -23,7 +23,8 @@ async function holdSix(page: Page, court: LiveCourt) {
 
 test('a date chosen while the sleeping API wakes up is kept', async ({ page }) => {
   await page.goto(SLOW_WEB_URL);
-  const day = main(page).getByLabel('Ngày');
+  // Exact: late at night the list below is named "... ngày mai", which also has the word
+  const day = main(page).getByLabel('Ngày', { exact: true });
   await day.selectOption(date);
   await main(page).getByLabel('Môn').selectOption('PICKLEBALL');
   await expect(main(page).getByRole('heading', { name: /^Còn giờ trống/ })).toBeVisible({

@@ -160,8 +160,7 @@ test('an hour a customer takes meanwhile is refused, and nothing typed is lost',
 test('a game nobody came to leaves the venue with the deposit only', async ({ page, court }) => {
   const venueId = await openCalendar(page);
   const booking = await walkIn(page, court, 900);
-  playAnHourAgo(booking.code);
-  const startAt = new Date(Math.floor(Date.now() / 3_600_000 - 2) * 3_600_000);
+  const startAt = playAnHourAgo(booking.code);
   const played = startAt.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
   const revenue = async () => {
     const response = await page.request.get(

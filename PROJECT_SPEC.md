@@ -121,6 +121,7 @@ courtbook/
 
 - Tỷ lệ hoàn tính trên **tiền cọc khách đã trả**, không tính trên tổng tiền đơn.
 - Khách và chủ sân chỉ hủy được đơn trước giờ bắt đầu. Đã đến giờ chơi thì không ai hủy được; khách vắng mặt thì chủ sân đánh dấu `NO_SHOW` và giữ tiền cọc.
+- Đánh dấu `NO_SHOW` được từ giờ bắt đầu đến hết 24 giờ sau giờ kết thúc, kể cả khi đơn đã tự chuyển `COMPLETED`. Quá hạn thì không đổi được nữa.
 
 Bản đầu không gọi API hoàn tiền: hệ thống ghi `REFUND_PENDING`, admin xử lý rồi đánh dấu `REFUNDED`.
 
@@ -133,6 +134,7 @@ PENDING_PAYMENT ─ thanh toán thành công ─> CONFIRMED ─ hết giờ chơ
       └─ khách hủy ───> CANCELLED
 
 EXPIRED ─ tiền về muộn và giờ còn trống ─> CONFIRMED
+COMPLETED ─ khách không đến, chưa quá 24 giờ sau trận ─> NO_SHOW
 ```
 
 Đơn tại quầy (`WALK_IN`) và giờ khóa (`BLOCK`) được tạo thẳng ở `CONFIRMED`. Mọi chuyển trạng thái khác phải bị từ chối.
@@ -249,6 +251,7 @@ Tài khoản sandbox của người dùng dùng tên miền `sandbox.vnpaytest.v
 4. Payment không còn `PENDING` thì trả `02`.
 5. Chỉ coi là thành công khi cả `vnp_ResponseCode` và `vnp_TransactionStatus` đều là `00`.
 6. Nếu thất bại: ghi `FAILED`, trả `00`. Đơn vẫn giữ chỗ đến hết hạn.
+   - Riêng mã `07` (đã trừ tiền nhưng nghi ngờ gian lận): không xác nhận đơn, payment thành `REFUND_PENDING`, hoàn 100%, để admin thấy và xử lý.
 7. Nếu thành công, khóa booking và xử lý:
 
 | Trạng thái đơn | Xử lý |
@@ -289,6 +292,7 @@ VNPay gọi lại tối đa 10 lần, cách nhau 5 phút khi nhận `01`, `04`, 
 | POST | `/owner/bookings/:id/no-show` | OWNER |
 | GET | `/owner/reports/summary?venueId=&from=&to=` | OWNER |
 | GET, POST | `/admin/venues`, `/admin/venues/:id/approve`, `/admin/venues/:id/reject` | ADMIN |
+| GET | `/admin/venues/:id` (chi tiết gồm mô tả, mọi sân và bảng giá, để duyệt) | ADMIN |
 | GET, POST | `/admin/refunds`, `/admin/refunds/:paymentId/complete` | ADMIN |
 
 **Định dạng lỗi chung:**

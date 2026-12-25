@@ -15,7 +15,7 @@ import {
   pageQuerySchema,
   pageSchema,
 } from './fields';
-import { courtSchema } from './venues';
+import { ownerCourtSchema } from './owner';
 
 /** Contact details for the admin tables. */
 const contactSchema = z.object({
@@ -31,11 +31,15 @@ export const adminVenueListQuerySchema = pageQuerySchema.extend({
 });
 export type AdminVenueListQuery = z.infer<typeof adminVenueListQuerySchema>;
 
-/** Also the response of approve and reject. Approve has no request body. */
+/**
+ * GET /admin/venues/:id, an item of the list, and the response of approve and reject.
+ * Approve has no request body.
+ */
 export const adminVenueSchema = z.object({
   id: idSchema,
   slug: z.string(),
   name: z.string(),
+  description: z.string(),
   address: z.string(),
   district: z.string(),
   city: z.string(),
@@ -48,7 +52,8 @@ export const adminVenueSchema = z.object({
   openMinute: minuteSchema,
   closeMinute: minuteSchema,
   imageUrls: z.array(z.string()),
-  courts: z.array(courtSchema),
+  /** Every court, switched off ones too, with its prices. */
+  courts: z.array(ownerCourtSchema),
 });
 export type AdminVenue = z.infer<typeof adminVenueSchema>;
 

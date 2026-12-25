@@ -4,7 +4,7 @@
 
 Web đặt sân cầu lông và pickleball. Yêu cầu chi tiết nằm ở [PROJECT_SPEC.md](PROJECT_SPEC.md).
 
-**Hiện trạng:** khách đăng ký, đăng nhập, tìm sân, xem lưới giờ trống, giữ chỗ, trả cọc qua VNPay sandbox, xem và hủy đơn của mình trên web. API đã có phần quản lý cơ sở, sân, bảng giá của chủ sân và duyệt cơ sở của admin. Chưa có: màn hình cho chủ sân và admin trên web; báo cáo doanh thu.
+**Hiện trạng:** khách đăng ký, đăng nhập, tìm sân, xem lưới giờ trống, giữ chỗ, trả cọc qua VNPay sandbox, xem và hủy đơn. Chủ sân quản lý cơ sở, sân, bảng giá; admin duyệt cơ sở. Đang làm: lịch của chủ sân, đơn tại quầy, hoàn tiền và trang báo cáo doanh thu (API báo cáo đã có).
 
 Muốn đưa lên Internet: xem [Deploy từng bước](#deploy-từng-bước).
 

@@ -323,7 +323,7 @@ API công khai về giờ trống chỉ trả trạng thái ô, không lộ tên
 - `/me/bookings`: sắp tới, đã chơi, đã hủy
 
 **Chủ sân**
-- `/owner`: dashboard
+- `/owner/reports`: dashboard (`/owner` chuyển tới đây)
 - `/owner/venues/[id]`: thông tin, sân, bảng giá
 - `/owner/calendar`: lịch ngày/tuần, tạo đơn tại quầy, khóa giờ
 

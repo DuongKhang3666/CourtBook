@@ -4,11 +4,13 @@ import {
   ownerCourtSchema,
   ownerVenueListResponseSchema,
   ownerVenueSchema,
+  reportSummaryResponseSchema,
   type CreateCourtRequest,
   type CreateVenueRequest,
   type OwnerCourt,
   type OwnerVenue,
   type ReplacePriceRulesRequest,
+  type ReportSummaryQuery,
   type UpdateCourtRequest,
   type UpdateVenueRequest,
 } from '@courtbook/shared';
@@ -110,5 +112,23 @@ export function useReplacePriceRules(venueId: string) {
         schema: ownerCourtSchema,
       }),
     onSuccess: useStoreCourt(venueId),
+  });
+}
+
+/** Nothing is asked while the filter is wrong. */
+export function useReport(filter: ReportSummaryQuery | undefined) {
+  return useQuery({
+    queryKey: ['owner', 'report', filter?.venueId ?? 'all', filter?.from, filter?.to],
+    enabled: filter !== undefined,
+    queryFn: ({ signal }) => {
+      const { venueId, from, to } = filter!;
+      const query = new URLSearchParams({ ...(venueId && { venueId }), from, to });
+      return api.request(`/owner/reports/summary?${query}`, {
+        schema: reportSummaryResponseSchema,
+        signal,
+      });
+    },
+    // Bookings arrive while the owner is elsewhere
+    refetchOnWindowFocus: 'always',
   });
 }

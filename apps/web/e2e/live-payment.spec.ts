@@ -6,7 +6,7 @@ import type { AdminRefundListResponse } from '@courtbook/shared';
 import { daysFromToday } from './booking-mocks';
 import { endHolds } from './database';
 import { fillLogin, signUp } from './helpers';
-import { holdButton, test, type LiveCourt } from './live-booking';
+import { cell, holdButton, test, type LiveCourt } from './live-booking';
 import { API_URL, VNPAY, WEB_URL } from './stack';
 
 const date = daysFromToday(3);
@@ -178,7 +178,7 @@ test('a payment VNPay is unsure about is promised back and can be made again', a
   await expect(heading(page)).toHaveText('Đã đặt sân');
 });
 
-test('the admin records a refund, and the customer then reads that it was sent', async ({
+test('a paid booking the owner cancels is refunded by the admin, and the customer reads it', async ({
   page,
   context,
   browser,
@@ -190,14 +190,32 @@ test('the admin records a refund, and the customer then reads that it was sent',
   await callIpn(page, answer);
   await page.goto(`/payment/result?${answer}`);
   await page.getByRole('link', { name: 'Xem đơn' }).click();
+  await expect(page).toHaveURL(/\/me\/bookings\/[^/]+$/);
+  await expect(main(page)).toContainText('Đã trả cọc 24.000đ.');
   const booking = page.url();
-  await page.getByRole('button', { name: 'Hủy đơn', exact: true }).click();
-  await page
-    .getByRole('alertdialog')
-    .getByRole('button', { name: 'Hủy đơn, nhận lại 24.000đ' })
-    .click();
-  await expect(main(page)).toContainText('Chờ hoàn 24.000đ.');
   const [code] = (await main(page).innerText()).match(/CB[2-9A-HJ-NP-Z]{6}/)!;
+
+  // The owner finds it in the calendar and cancels it
+  const owner = await (await browser.newContext()).newPage();
+  await owner.goto(`${WEB_URL}/login`);
+  await fillLogin(owner, 'demo.chusan2@example.test', 'courtbook-demo');
+  await expect(owner).toHaveURL(`${WEB_URL}/owner/venues`);
+  const venue = await (
+    await owner.request.get(`${WEB_URL}/api/v1/venues/pickleball-sao-khue`)
+  ).json();
+  await owner.goto(`${WEB_URL}/owner/calendar?venue=${venue.id}&date=${date}`);
+  await cell(owner, court, '10:00').click();
+  const panel = owner.getByRole('region', { name: 'Chi tiết đơn' });
+  await expect(panel).toContainText(code);
+  await expect(panel).toContainText('Đã cọc online 24.000đ, thu tại sân 56.000đ.');
+  await panel.getByRole('button', { name: 'Hủy đơn' }).click();
+  const question = owner.getByRole('alertdialog');
+  await expect(question).toContainText('Khách được hoàn 100% tiền cọc: 24.000đ.');
+  await question.getByLabel('Lý do (không bắt buộc)').fill('Sân ngập nước');
+  await question.getByRole('button', { name: 'Hủy đơn' }).click();
+  await expect(owner.getByText(`Đã hủy đơn ${code}.`)).toBeVisible();
+  await expect(cell(owner, court, '10:00')).toHaveAccessibleName(/còn trống$/);
+  await owner.context().close();
 
   const admin = await (await browser.newContext()).newPage();
   await admin.goto(`${WEB_URL}/login`);
@@ -234,5 +252,6 @@ test('the admin records a refund, and the customer then reads that it was sent',
   await admin.context().close();
 
   await page.goto(booking);
+  await expect(main(page)).toContainText('Lý do: Sân ngập nước');
   await expect(main(page)).toContainText('Đã hoàn 24.000đ.');
 });

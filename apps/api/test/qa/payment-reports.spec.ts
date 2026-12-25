@@ -5,7 +5,7 @@ import { createCustomers, type Customer } from '../booking/helpers';
 import { createVenue, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
-import { HOUR, MINUTE, Model, type ModelBooking, verdictOf } from './booking-model';
+import { HOUR, MINUTE, Model, type ModelBooking } from './booking-model';
 import { brokenRules, fakeVnpay, type Outcome, reportOf, sendIpn } from './payment-helpers';
 
 // VNPay may report the same payment several times, and change its mind. Here it says everything it
@@ -143,11 +143,20 @@ const newModel = () =>
 const paymentsOf = (bookingId: string) =>
   prisma.payment.findMany({ where: { bookingId }, orderBy: { txnRef: 'desc' } }); // R before OTHER
 
+/** One payment in a few words, with the two codes that it was decided by. */
+const textOf = (status: string, refundAmount: number, codes?: (string | null)[]) =>
+  `${status} ${refundAmount} ${codes?.some(Boolean) ? codes.join('+') : 'no codes'}`;
+
 /** The status of the booking, of the payment that is reported, and of the other attempt. */
 async function stateOf(bookingId: string) {
   const { status } = await prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
   const payments = await paymentsOf(bookingId);
-  return [status, ...payments.map((payment) => `${payment.status} ${payment.refundAmount}`)];
+  return [
+    status,
+    ...payments.map((one) =>
+      textOf(one.status, one.refundAmount, [one.responseCode, one.transactionStatus]),
+    ),
+  ];
 }
 
 async function report(booking: ModelBooking, name: Report) {
@@ -180,14 +189,14 @@ it.each(SITUATIONS)('up to three reports in every order: %s', async (situation) 
       const { vnpCode, vnpStatus } = REPORTS[name];
       const code = await report(booking, name);
       answers.push(code);
-      expected.push(model.settle(payment.txnRef, DEPOSIT, verdictOf(vnpCode, vnpStatus)));
+      expected.push(model.settle(payment.txnRef, DEPOSIT, [vnpCode, vnpStatus]));
       // "Already confirmed" means that not even the time of the last change is different
       if (code === '02') expect(await paymentsOf(booking.id)).toEqual(before);
     }
     const state = await stateOf(booking.id);
     const wanted = [
       model.statusOf(booking),
-      ...booking.payments.map((one) => `${one.status} ${one.refundAmount}`),
+      ...booking.payments.map((one) => textOf(one.status, one.refundAmount, one.codes)),
     ];
     if (`${answers} ${state}` !== `${expected} ${wanted}`) {
       wrong.push(`${reports}: ${answers} ${state} instead of ${expected} ${wanted}`);
@@ -204,33 +213,39 @@ it.each(SITUATIONS)('up to three reports in every order: %s', async (situation) 
 
 // Worked out by hand from section 6.2, so that a mistake in the model shows as well
 it.each<[Situation, Report[], codes: string, booking: string, reported: string, other?: string]>([
-  ['on hold', ['failed', 'paid'], '00 00', 'CONFIRMED', 'SUCCESS 0'],
-  ['the hold is over', ['failed', 'paid'], '00 00', 'CONFIRMED', 'SUCCESS 0'],
+  ['on hold', ['failed'], '00', 'PENDING_PAYMENT', 'FAILED 0 24+07'],
+  ['on hold', ['failed', 'paid'], '00 00', 'CONFIRMED', 'SUCCESS 0 00+00'],
+  ['the hold is over', ['failed', 'paid'], '00 00', 'CONFIRMED', 'SUCCESS 0 00+00'],
   [
     'the hold is over and the hour is sold',
     ['failed', 'paid'],
-    ...(['00 00', 'EXPIRED', 'REFUND_PENDING 30000'] as const),
+    ...(['00 00', 'EXPIRED', 'REFUND_PENDING 30000 00+00'] as const),
   ],
   [
     'paid by another attempt',
     ['failed', 'paid'],
-    ...(['00 00', 'CONFIRMED', 'REFUND_PENDING 30000', 'SUCCESS 0'] as const),
+    ...(['00 00', 'CONFIRMED', 'REFUND_PENDING 30000 00+00', 'SUCCESS 0 no codes'] as const),
   ],
   [
     'cancelled without a payment',
     ['failed', 'paid'],
-    ...(['00 00', 'CANCELLED', 'REFUND_PENDING 30000'] as const),
+    ...(['00 00', 'CANCELLED', 'REFUND_PENDING 30000 00+00'] as const),
   ],
   [
     // Half of the deposit goes back by the rules of cancelling, and all of the second payment
     'paid by another attempt and cancelled for half',
     ['failed', 'paid'],
-    ...(['00 00', 'CANCELLED', 'REFUND_PENDING 30000', 'REFUND_PENDING 15000'] as const),
+    ...([
+      '00 00',
+      'CANCELLED',
+      'REFUND_PENDING 30000 00+00',
+      'REFUND_PENDING 15000 no codes',
+    ] as const),
   ],
-  ['on hold', ['00+07', 'paid'], '00 02', 'PENDING_PAYMENT', 'REFUND_PENDING 30000'],
-  ['on hold', ['failed', '00+07'], '00 00', 'PENDING_PAYMENT', 'REFUND_PENDING 30000'],
-  ['on hold', ['paid', 'failed', '07'], '00 02 02', 'CONFIRMED', 'SUCCESS 0'],
-  ['the hold is over', ['00+07'], '00', 'EXPIRED', 'REFUND_PENDING 30000'],
+  ['on hold', ['00+07', 'paid'], '00 02', 'PENDING_PAYMENT', 'REFUND_PENDING 30000 00+07'],
+  ['on hold', ['failed', '00+07'], '00 00', 'PENDING_PAYMENT', 'REFUND_PENDING 30000 00+07'],
+  ['on hold', ['paid', 'failed', '07'], '00 02 02', 'CONFIRMED', 'SUCCESS 0 00+00'],
+  ['the hold is over', ['00+07'], '00', 'EXPIRED', 'REFUND_PENDING 30000 00+07'],
 ])('by hand: %s, then %j', async (situation, reports, codes, ...state) => {
   const booking = await createBoth(situation, newModel());
   const answers = [];

@@ -1,4 +1,5 @@
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { AdminRefundListResponse } from '@courtbook/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { BookingStatusJob } from '../../src/modules/bookings/booking-status.job';
 import { book, cookieFor, createCustomers, type Customer, freezeTime } from '../booking/helpers';
@@ -6,6 +7,7 @@ import { allWeek, api, createVenue, signUp, type TestApp } from '../catalog/help
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
 import {
+  type Codes,
   DAY,
   HOUR,
   MINUTE,
@@ -135,6 +137,7 @@ const count = (what: string) => (seen[what] = (seen[what] ?? 0) + 1);
 const OUTCOMES: Outcome[] = [
   { vnpCode: '00', vnpStatus: '00' },
   { vnpCode: '24', vnpStatus: '00' },
+  { vnpCode: '24', vnpStatus: '07' },
   { vnpCode: '00', vnpStatus: '02' },
   { vnpCode: '51', vnpStatus: '02' },
   { vnpCode: '07', vnpStatus: '07' },
@@ -142,7 +145,7 @@ const OUTCOMES: Outcome[] = [
   { vnpCode: '00', vnpStatus: '07' },
 ];
 const outcomesOf = (...verdicts: Verdict[]) =>
-  OUTCOMES.filter(({ vnpCode, vnpStatus }) => verdicts.includes(verdictOf(vnpCode, vnpStatus)));
+  OUTCOMES.filter(({ vnpCode, vnpStatus }) => verdicts.includes(verdictOf([vnpCode, vnpStatus])));
 
 async function play(seed: number) {
   const random = randomFrom(seed);
@@ -200,6 +203,8 @@ async function play(seed: number) {
     expect(body.status).toBe(model.statusOf(booking));
     expect(body.cancellation?.refundAmount ?? null).toBe(model.refundOf(booking));
     expect(body.cancelledBy).toBe(booking.cancelledBy ?? null);
+    // Whom VNPay suspects is between VNPay and the admin
+    expect(JSON.stringify(body)).not.toMatch(/suspect|responseCode|transactionStatus/i);
     return `look ${body.status}`;
   }
 
@@ -362,8 +367,12 @@ async function play(seed: number) {
     },
 
     async settle() {
-      const waiting = payments().filter(({ status }) => status === 'PENDING');
-      const payment = pick(random(4) > 0 ? waiting : payments());
+      const withStatus = (wanted: string) => payments().filter(({ status }) => status === wanted);
+      // Mostly the first word about a payment. Often enough also one after a failure
+      const waiting = withStatus('PENDING');
+      const payment = pick(
+        pick([waiting, waiting, waiting, waiting, withStatus('FAILED'), payments()])!,
+      );
       if (!payment) return;
       // Only a failure can still turn into something else ("fail after success" is the other way)
       const last = verdicts.get(payment.txnRef);
@@ -372,10 +381,12 @@ async function play(seed: number) {
           ? last
           : pick(['paid', 'paid', 'paid', 'paid', 'failed', 'suspected'] as const)!;
       verdicts.set(payment.txnRef, verdict);
-      const query = reportOf({ ...payment, ...pick(outcomesOf(verdict)) });
+      const outcome = pick(outcomesOf(verdict))!;
+      const query = reportOf({ ...payment, ...outcome });
       sent.push(query);
       const before = payment.status;
-      const expected = model.settle(payment.txnRef, payment.amount, verdict);
+      const codes: Codes = [outcome.vnpCode, outcome.vnpStatus];
+      const expected = model.settle(payment.txnRef, payment.amount, codes);
       expect((await sendIpn(app, query)).body.RspCode).toBe(expected);
       const booking = model.bookings.find((one) => one.payments.includes(payment))!;
       const isLate = booking.holdEnds <= model.now;
@@ -481,9 +492,30 @@ async function play(seed: number) {
       expect(status).toBe(expected);
       if (status === 200) {
         const { refundAmount, refundedBy } = payment;
-        expect(body).toMatchObject({ refundAmount, refundedBy: admins[refundedBy!]!.fullName });
+        const isSuspected = model.isSuspected(payment);
+        const by = admins[refundedBy!]!.fullName;
+        expect(body).toMatchObject({ refundAmount, refundedBy: by, isSuspected });
       }
       return `give back ${status} ${before}`;
+    },
+
+    /** The admin sees all money that has to go back, and which of it VNPay is unsure about. */
+    async 'list the refunds'() {
+      const { body } = await (await as(admins[0]!.id)).get('admin/refunds?limit=50');
+      const shown = (body as AdminRefundListResponse).items.map((one) =>
+        [one.txnRef, one.status, one.refundAmount, one.isSuspected].join(' '),
+      );
+      const expected = payments().filter(({ refundAmount }) => refundAmount > 0);
+      expect(shown.sort()).toEqual(
+        expected
+          .map((one) =>
+            [one.txnRef, one.status, one.refundAmount, model.isSuspected(one)].join(' '),
+          )
+          .sort(),
+      );
+      expect(body.total).toBe(expected.length);
+      const suspected = expected.filter(model.isSuspected).length;
+      return `refunds, suspected: ${suspected === 0 ? 'none' : suspected < expected.length ? 'some' : 'all'}`;
     },
 
     async 'switch a court'() {
@@ -604,6 +636,7 @@ async function play(seed: number) {
     ...Array(3).fill('no-show at a limit'),
     ...Array(3).fill('give back'),
     ...['cancel', 'no-show', 'job', 'look', 'settle again', 'fail after success', 'forge'],
+    'list the refunds',
     ...['open the return address', 'somebody else', 'switch a court', 'calendar', 'dashboard'],
     'change the opening hours',
   ] as string[];
@@ -646,7 +679,10 @@ async function expectSameState(model: Model) {
       row.id,
       status,
       row.cancelledById,
-      ...row.payments.map((p) => [p.txnRef, p.status, p.refundAmount, p.refundedById]),
+      ...row.payments.map((p) => [
+        ...[p.txnRef, p.status, p.refundAmount, p.refundedById],
+        ...[p.responseCode, p.transactionStatus],
+      ]),
     ];
   });
   const idOf = ({ cancelledBy, customer }: ModelBooking) =>
@@ -661,7 +697,10 @@ async function expectSameState(model: Model) {
       idOf(booking),
       ...[...booking.payments]
         .sort((a, b) => (a.txnRef < b.txnRef ? -1 : 1))
-        .map((p) => [p.txnRef, p.status, p.refundAmount, adminOf(p)]),
+        .map((p) => [
+          ...[p.txnRef, p.status, p.refundAmount, adminOf(p)],
+          ...(p.codes ?? [null, null]),
+        ]),
     ]);
   expect(real).toEqual(expected);
   expect(await brokenRules(prisma)).toEqual([]);
@@ -709,6 +748,7 @@ it('has seen every kind of event', () => {
       ...['no-show 200 WALK_IN COMPLETED', 'no-show 409 BLOCK COMPLETED'],
       ...['no-show 409 ONLINE COMPLETED', 'no-show 409 ONLINE CONFIRMED'],
       ...['give back 200 REFUND_PENDING', 'give back 200 REFUNDED', 'give back 409 SUCCESS'],
+      ...['refunds, suspected: none', 'refunds, suspected: some', 'refunds, suspected: all'],
       ...['switch off', 'switch on', 'calendar with bookings', 'dashboard'],
     ]),
   );

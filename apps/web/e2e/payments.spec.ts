@@ -77,7 +77,7 @@ test('a refusal is told, and a hold that is gone shows as such', async ({ page }
   let outcome: 'off' | 'expired' = 'off';
   await page.route(`**/api/v1/bookings/${booking.id}/payments`, (route) => {
     if (outcome === 'off') {
-      return apiError(route, 503, 'INTERNAL_ERROR', 'Thanh toán online đang tạm ngưng.');
+      return apiError(route, 503, 'PAYMENT_UNAVAILABLE', 'Thanh toán online đang tạm ngưng.');
     }
     booking = { ...booking, status: 'EXPIRED', cancellation: null };
     return apiError(route, 409, 'HOLD_EXPIRED', 'Đã hết thời gian giữ chỗ.');

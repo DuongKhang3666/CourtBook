@@ -13,14 +13,12 @@ export function SiteHeader() {
       >
         Đến nội dung chính
       </a>
-      <div className="mx-auto flex min-h-16 max-w-content flex-wrap items-center justify-between gap-x-2 px-4 py-2">
+      {/* One row at every width: what does not fit is shortened by the menu itself */}
+      <div className="mx-auto flex min-h-16 max-w-content items-center justify-between gap-x-2 px-4 py-2">
         <Link href="/" className="type-section-title inline-flex min-h-11 items-center">
           CourtBook
         </Link>
-        <nav
-          aria-label="Chính"
-          className="flex min-w-0 flex-wrap items-center justify-end gap-1 sm:gap-2"
-        >
+        <nav aria-label="Chính" className="flex min-w-0 items-center justify-end gap-1 sm:gap-2">
           {/* useSearchParams needs a Suspense boundary on prerendered pages */}
           <Suspense fallback={<Skeleton className="h-11 w-40" />}>
             <HeaderNav />

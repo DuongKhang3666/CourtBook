@@ -1,7 +1,14 @@
 import { Button } from '@/components/ui/button';
 
 /** Says that the form shows what was typed last time, not what is saved. */
-export function DraftNotice({ onDiscard }: { onDiscard: () => void }) {
+export function DraftNotice({
+  discardLabel = 'Bỏ, dùng bản đã lưu',
+  onDiscard,
+}: {
+  /** For a form of something new, there is no saved version to go back to */
+  discardLabel?: string;
+  onDiscard: () => void;
+}) {
   return (
     <div
       role="status"
@@ -11,7 +18,7 @@ export function DraftNotice({ onDiscard }: { onDiscard: () => void }) {
         Đã đưa lại nội dung bạn đang nhập dở. Nội dung này chưa được lưu.
       </p>
       <Button variant="outline" onClick={onDiscard}>
-        Bỏ, dùng bản đã lưu
+        {discardLabel}
       </Button>
     </div>
   );

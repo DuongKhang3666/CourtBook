@@ -2,10 +2,11 @@
 // page is a blank one, and the tests sign what it would send to the browser and to the API.
 import { createHmac } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
+import type { AdminRefundListResponse } from '@courtbook/shared';
 import { daysFromToday } from './booking-mocks';
 import { endHolds } from './database';
-import { signUp } from './helpers';
-import { holdButton, test, type LiveCourt } from './live-booking';
+import { fillLogin, signUp } from './helpers';
+import { cell, holdButton, test, type LiveCourt } from './live-booking';
 import { API_URL, VNPAY, WEB_URL } from './stack';
 
 const date = daysFromToday(3);
@@ -146,7 +147,111 @@ test('money that arrives after somebody else took the hour is promised back', as
   await callIpn(page, answer);
   await page.goto(`/payment/result?${answer}`);
   await expect(main(page)).toContainText(
-    'Tiền đến sau khi hết giờ giữ và sân đã có người đặt. Bạn sẽ được hoàn 100%.',
+    'Khoản tiền này không dùng được cho đơn, bạn sẽ được hoàn 100%.',
   );
   await expect(main(page)).toContainText('Chờ hoàn 36.000đ.');
+});
+
+// Code 07: VNPay took the money but suspects fraud. The booking is not confirmed, the money goes
+// back, and the customer may pay again while the hold lasts
+test('a payment VNPay is unsure about is promised back and can be made again', async ({
+  page,
+  context,
+  court,
+}) => {
+  await signUp(context);
+  await hold(page, court, '&start=14:00&end=15:00');
+  const answer = answerOf(await leaveForVnpay(page, 'Thanh toán cọc 24.000đ'), '07');
+
+  await callIpn(page, answer);
+  await page.goto(`/payment/result?${answer}`);
+  await expect(main(page)).toContainText(
+    'Khoản thanh toán này chưa được chấp nhận, bạn sẽ được hoàn 100%. Chỗ vẫn đang được giữ',
+  );
+  await expect(main(page)).toContainText('Chờ hoàn 24.000đ.');
+  await expect(main(page)).not.toContainText(/gian lận|đã có người đặt/);
+  await expect(page.getByRole('timer')).toBeVisible();
+
+  const paid = answerOf(await leaveForVnpay(page, 'Thanh toán lại'));
+  await callIpn(page, paid);
+  await page.goto(`/payment/result?${paid}`);
+  await expect(heading(page)).toHaveText('Đã đặt sân');
+});
+
+test('a paid booking the owner cancels is refunded by the admin, and the customer reads it', async ({
+  page,
+  context,
+  browser,
+  court,
+}) => {
+  await signUp(context);
+  await hold(page, court, '&start=10:00&end=11:00');
+  const answer = answerOf(await leaveForVnpay(page, 'Thanh toán cọc 24.000đ'));
+  await callIpn(page, answer);
+  await page.goto(`/payment/result?${answer}`);
+  await page.getByRole('link', { name: 'Xem đơn' }).click();
+  await expect(page).toHaveURL(/\/me\/bookings\/[^/]+$/);
+  await expect(main(page)).toContainText('Đã trả cọc 24.000đ.');
+  const booking = page.url();
+  const [code] = (await main(page).innerText()).match(/CB[2-9A-HJ-NP-Z]{6}/)!;
+
+  // The owner finds it in the calendar and cancels it
+  const owner = await (await browser.newContext()).newPage();
+  await owner.goto(`${WEB_URL}/login`);
+  await fillLogin(owner, 'demo.chusan2@example.test', 'courtbook-demo');
+  await expect(owner).toHaveURL(`${WEB_URL}/owner/venues`);
+  const venue = await (
+    await owner.request.get(`${WEB_URL}/api/v1/venues/pickleball-sao-khue`)
+  ).json();
+  await owner.goto(`${WEB_URL}/owner/calendar?venue=${venue.id}&date=${date}`);
+  await cell(owner, court, '10:00').click();
+  const panel = owner.getByRole('region', { name: 'Chi tiết đơn' });
+  await expect(panel).toContainText(code);
+  await expect(panel).toContainText('Đã cọc online 24.000đ, thu tại sân 56.000đ.');
+  await panel.getByRole('button', { name: 'Hủy đơn' }).click();
+  const question = owner.getByRole('alertdialog');
+  await expect(question).toContainText('Khách được hoàn 100% tiền cọc: 24.000đ.');
+  await question.getByLabel('Lý do (không bắt buộc)').fill('Sân ngập nước');
+  await question.getByRole('button', { name: 'Hủy đơn' }).click();
+  await expect(owner.getByText(`Đã hủy đơn ${code}.`)).toBeVisible();
+  await expect(cell(owner, court, '10:00')).toHaveAccessibleName(/còn trống$/);
+  await owner.context().close();
+
+  const admin = await (await browser.newContext()).newPage();
+  await admin.goto(`${WEB_URL}/login`);
+  await fillLogin(admin, 'demo.admin@example.test', 'courtbook-admin');
+  await expect(admin).toHaveURL(`${WEB_URL}/admin/venues`);
+  await admin.getByRole('navigation').getByRole('link', { name: 'Hoàn tiền' }).click();
+  const row = admin.getByRole('row').filter({ hasText: code });
+  await expect(row).toContainText('24.000đ');
+  await expect(row).toContainText('14000001'); // the transaction number of VNPay
+
+  await row.getByRole('button', { name: /^Đã chuyển tiền/ }).click();
+  const dialog = admin.getByRole('alertdialog');
+  await expect(dialog).toContainText('Nút này không tự chuyển tiền.');
+  await expect(dialog).toContainText('Không hoàn tác được');
+  const sent: string[] = [];
+  admin.on('request', (request) => {
+    if (request.url().endsWith('/complete')) sent.push(request.url());
+  });
+  await dialog.getByRole('button', { name: 'Đã chuyển tiền' }).dblclick();
+  await expect(admin.getByText('Đã ghi nhận hoàn 24.000đ')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+
+  await admin.getByRole('link', { name: 'Đã hoàn', exact: true }).click();
+  await expect(admin).toHaveURL(`${WEB_URL}/admin/refunds?status=done`);
+  // The API lists the oldest payment first, so the newest one is on the last page
+  const done = await (
+    await admin.request.get(`${WEB_URL}/api/v1/admin/refunds?status=REFUNDED`)
+  ).json();
+  const last = Math.ceil((done as AdminRefundListResponse).total / done.limit);
+  if (last > 1) await admin.goto(`${WEB_URL}/admin/refunds?status=done&page=${last}`);
+  await expect(row).toContainText('Đã hoàn lúc');
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await admin.context().close();
+
+  await page.goto(booking);
+  await expect(main(page)).toContainText('Lý do: Sân ngập nước');
+  await expect(main(page)).toContainText('Đã hoàn 24.000đ.');
 });

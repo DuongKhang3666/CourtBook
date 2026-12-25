@@ -20,7 +20,7 @@ import { MANUAL_REFUND_NOTE, moneyLines, moneyOf } from '@/lib/booking/money';
 import { venueHref } from '@/lib/booking/params';
 import { displayStatus, STATUS_LABELS } from '@/lib/booking/status';
 import { formatDate, formatMinute, formatTimeRange, vietnamMoment } from '@/lib/format';
-import { cameAfterStart, isUnsettled, paymentResult } from '@/lib/payment/result';
+import { isUnsettled, paymentResult } from '@/lib/payment/result';
 import { readResultAddress, watchHref, type ReturnedBooking } from '@/lib/payment/result-address';
 import { useNow } from '@/lib/use-now';
 
@@ -150,6 +150,25 @@ function Watching({ bookingId, txnRef, reportedPaid, cancelledAtVnpay }: Returne
       Xem đơn
     </Link>
   );
+  // Only while the booking is on hold
+  const payAgain = () => {
+    const holdLeft = Date.parse(booking.holdExpiresAt!) - now;
+    return (
+      <>
+        <div className="w-full">
+          <HoldCountdown remaining={holdLeft} until={booking.holdExpiresAt!} />
+        </div>
+        <PayDeposit
+          bookingId={booking.id}
+          amount={booking.depositAmount}
+          holdLeft={holdLeft}
+          label="Thanh toán lại"
+          onStale={reload}
+        />
+        {view('outline')}
+      </>
+    );
+  };
   const moneyBlock = (
     <div className="flex flex-col gap-1 font-medium tabular-nums">
       {money.map((line) => (
@@ -230,20 +249,7 @@ function Watching({ bookingId, txnRef, reportedPaid, cancelledAtVnpay }: Returne
             Đơn chưa được trả cọc. Chỗ được giữ đến{' '}
             {formatMinute(vietnamMoment(booking.holdExpiresAt!).minute)}.
           </p>
-          <div className="w-full">
-            <HoldCountdown
-              remaining={Date.parse(booking.holdExpiresAt!) - now}
-              until={booking.holdExpiresAt!}
-            />
-          </div>
-          <PayDeposit
-            bookingId={booking.id}
-            amount={booking.depositAmount}
-            holdLeft={Date.parse(booking.holdExpiresAt!) - now}
-            label="Thanh toán lại"
-            onStale={reload}
-          />
-          {view('outline')}
+          {payAgain()}
         </>
       )}
 
@@ -260,18 +266,24 @@ function Watching({ bookingId, txnRef, reportedPaid, cancelledAtVnpay }: Returne
         </>
       )}
 
-      {result === 'refund' && (
-        <>
-          <p>
-            {attempt && cameAfterStart(attempt, booking.startAt)
-              ? 'Tiền đến sau khi đã tới giờ chơi.'
-              : 'Tiền đến sau khi hết giờ giữ và sân đã có người đặt.'}{' '}
-            Bạn sẽ được hoàn 100%.
-          </p>
-          {moneyBlock}
-          {view()}
-        </>
-      )}
+      {/* VNPay has the money but it cannot count. The API does not say why, nor does this page */}
+      {result === 'refund' &&
+        (status === 'PENDING_PAYMENT' ? (
+          <>
+            <p>
+              Khoản thanh toán này chưa được chấp nhận, bạn sẽ được hoàn 100%. Chỗ vẫn đang được
+              giữ, bạn có thể thanh toán lại.
+            </p>
+            {moneyBlock}
+            {payAgain()}
+          </>
+        ) : (
+          <>
+            <p>Khoản tiền này không dùng được cho đơn, bạn sẽ được hoàn 100%.</p>
+            {moneyBlock}
+            {view()}
+          </>
+        ))}
 
       {(result === 'refunded' || result === 'cancelled' || result === 'past') && (
         <>

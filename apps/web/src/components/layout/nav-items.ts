@@ -1,6 +1,8 @@
 import type { UserRole } from '@courtbook/shared';
 import {
+  Banknote,
   CalendarCheck,
+  CalendarDays,
   ChartColumn,
   Search,
   ShieldCheck,
@@ -21,9 +23,11 @@ export type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { href: '/venues', label: 'Tìm sân', icon: Search },
   { href: '/me/bookings', label: 'Đơn của tôi', icon: CalendarCheck, roles: ['CUSTOMER'] },
+  { href: '/owner/calendar', label: 'Lịch', icon: CalendarDays, roles: ['OWNER'] },
   { href: '/owner/venues', label: 'Cơ sở của tôi', icon: Store, roles: ['OWNER'] },
   { href: '/owner/reports', label: 'Báo cáo', icon: ChartColumn, roles: ['OWNER'] },
   { href: '/admin/venues', label: 'Duyệt cơ sở', icon: ShieldCheck, roles: ['ADMIN'] },
+  { href: '/admin/refunds', label: 'Hoàn tiền', icon: Banknote, roles: ['ADMIN'] },
 ];
 
 export function navItemsFor(role: UserRole | null) {

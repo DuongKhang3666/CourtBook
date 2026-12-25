@@ -146,7 +146,33 @@ test('money that arrives after somebody else took the hour is promised back', as
   await callIpn(page, answer);
   await page.goto(`/payment/result?${answer}`);
   await expect(main(page)).toContainText(
-    'Tiền đến sau khi hết giờ giữ và sân đã có người đặt. Bạn sẽ được hoàn 100%.',
+    'Khoản tiền này không dùng được cho đơn, bạn sẽ được hoàn 100%.',
   );
   await expect(main(page)).toContainText('Chờ hoàn 36.000đ.');
+});
+
+// Code 07: VNPay took the money but suspects fraud. The booking is not confirmed, the money goes
+// back, and the customer may pay again while the hold lasts
+test('a payment VNPay is unsure about is promised back and can be made again', async ({
+  page,
+  context,
+  court,
+}) => {
+  await signUp(context);
+  await hold(page, court, '&start=14:00&end=15:00');
+  const answer = answerOf(await leaveForVnpay(page, 'Thanh toán cọc 24.000đ'), '07');
+
+  await callIpn(page, answer);
+  await page.goto(`/payment/result?${answer}`);
+  await expect(main(page)).toContainText(
+    'Khoản thanh toán này chưa được chấp nhận, bạn sẽ được hoàn 100%. Chỗ vẫn đang được giữ',
+  );
+  await expect(main(page)).toContainText('Chờ hoàn 24.000đ.');
+  await expect(main(page)).not.toContainText(/gian lận|đã có người đặt/);
+  await expect(page.getByRole('timer')).toBeVisible();
+
+  const paid = answerOf(await leaveForVnpay(page, 'Thanh toán lại'));
+  await callIpn(page, paid);
+  await page.goto(`/payment/result?${paid}`);
+  await expect(heading(page)).toHaveText('Đã đặt sân');
 });

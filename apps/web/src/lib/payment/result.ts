@@ -42,7 +42,3 @@ export function paymentResult(
 /** Whether the page should keep asking: something can still arrive for this attempt. */
 export const isUnsettled = (result: PaymentResult, attempt: Attempt | undefined) =>
   result === 'confirming' || attempt?.status === 'PENDING';
-
-/** The money arrives too late for two reasons (spec 6.2), and each has its own sentence. */
-export const cameAfterStart = (attempt: Attempt, startAt: string) =>
-  attempt.paidAt !== null && Date.parse(attempt.paidAt) >= Date.parse(startAt);

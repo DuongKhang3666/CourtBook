@@ -17,7 +17,7 @@ import { useCurrentUser } from '@/lib/auth/session';
 import { formatTimeRangeOfDay } from '@/lib/format';
 import { clearDraft, readDraft, useDraft } from '@/lib/forms/draft';
 import { useSingleFlight } from '@/lib/forms/single-flight';
-import { SPORT_LABELS } from '@/lib/venues/sports';
+import { ReviewCourts, unpricedCourts } from './review-courts';
 
 export function VenueReview({
   venue,
@@ -112,22 +112,15 @@ export function VenueReview({
           </div>
         ))}
       </dl>
-      <section aria-labelledby="review-courts" className="flex flex-col gap-2">
-        <h2 id="review-courts" className="type-section-title">
-          Sân
+      <section aria-labelledby="review-description" className="flex flex-col gap-2">
+        <h2 id="review-description" className="type-section-title">
+          Mô tả
         </h2>
-        {venue.courts.length === 0 ? (
-          <p className="font-medium text-warning">Cơ sở chưa có sân nào, khách chưa đặt được gì.</p>
-        ) : (
-          <ul className="list-inside list-disc">
-            {venue.courts.map((court) => (
-              <li key={court.id} className="wrap-anywhere">
-                {court.name}, {SPORT_LABELS[court.sport]}
-              </li>
-            ))}
-          </ul>
-        )}
+        <p className="wrap-anywhere whitespace-pre-line">
+          {venue.description || 'Chủ sân chưa viết mô tả.'}
+        </p>
       </section>
+      <ReviewCourts venue={venue} />
       <section aria-labelledby="review-photos" className="flex flex-col gap-2">
         <h2 id="review-photos" className="type-section-title">
           Ảnh
@@ -170,6 +163,15 @@ export function VenueReview({
       >
         <p>Khách sẽ nhìn thấy cơ sở này và đặt sân được.</p>
         <p>Hiện chưa có chức năng gỡ một cơ sở đã duyệt.</p>
+        {unpricedCourts(venue).length > 0 && (
+          <p className="font-medium text-warning">
+            Chưa có giá:{' '}
+            {unpricedCourts(venue)
+              .map((court) => court.name)
+              .join(', ')}
+            . Khách chưa đặt được các sân này.
+          </p>
+        )}
         {failure && <FormError error={failure} />}
       </ConfirmDialog>
       <ConfirmDialog

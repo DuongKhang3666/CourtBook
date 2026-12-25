@@ -47,6 +47,10 @@ export function formatDateFromToday(date: string, today: string) {
   return formatDate(date);
 }
 
+/** The day as a label of its own: "Ngày mai, T7 26/12". Never put the word "Ngày" in front. */
+export const dayTitle = (date: string, today: string) =>
+  formatDateFromToday(date, today).replace(/^./, (first) => first.toUpperCase());
+
 const compact = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 /** For a narrow grid cell: 60000 -> "60k", 1250000 -> "1,25tr". Never the only place a price is. */
 export function formatShortMoney(amount: number) {

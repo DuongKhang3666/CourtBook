@@ -1,5 +1,6 @@
 import {
   addDays,
+  dayTitle,
   formatDate,
   formatDateFromToday,
   formatDeadline,
@@ -57,4 +58,12 @@ it('shows timestamps in Vietnam time, whatever the zone of the machine', () => {
   expect(formatTimeRange('2026-12-24T16:00:00Z', '2026-12-24T17:00:00Z')).toBe('23:00–24:00');
   expect(formatDeadline('2026-12-23T11:00:00.000Z')).toBe('18:00 T4\u00a023/12');
   expect(formatDeadline('2026-12-24T17:30:00+00:00')).toBe('00:30 T6\u00a025/12');
+});
+
+it.each([
+  ['2026-12-24', 'Hôm nay, T5\u00a024/12'],
+  ['2026-12-25', 'Ngày mai, T6\u00a025/12'],
+  ['2026-12-26', 'T7\u00a026/12'],
+])('names the day of %s as a label of its own, without the word "day" twice', (date, title) => {
+  expect(dayTitle(date, '2026-12-24')).toBe(title);
 });

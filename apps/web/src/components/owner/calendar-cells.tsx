@@ -8,7 +8,7 @@ import type { GridCell } from '@/components/booking/slot-grid';
 import { STATUS_LABELS } from '@/lib/booking/status';
 import { formatDateFromToday, formatMinute, formatTimeRangeOfDay } from '@/lib/format';
 import type { OwnerCell, PlacedBooking } from '@/lib/owner/calendar';
-import { SPORT_BORDERS } from '@/lib/venues/sports';
+import { SPORT_BACKGROUNDS, SPORT_BORDERS } from '@/lib/venues/sports';
 
 export const SOURCES: Record<BookingSource, { label: string; icon: LucideIcon }> = {
   ONLINE: { label: 'Online', icon: Globe },
@@ -56,8 +56,11 @@ function bookingClassName(booking: PlacedBooking) {
   return 'border-ink bg-card text-ink';
 }
 
-/** Over a whole run of a row, or at the top of a run of a column. */
-function runWords(words: string, along: 'row' | 'column', after: number) {
+/**
+ * Over a whole run of a row, or at the top of a run of a column. The words bring the ground of
+ * their cells with them, so that no line between two cells runs through them.
+ */
+function runWords(words: string, along: 'row' | 'column', after: number, ground: string) {
   return (
     <span
       className={cn(
@@ -66,13 +69,10 @@ function runWords(words: string, along: 'row' | 'column', after: number) {
       )}
       style={along === 'row' ? { width: `${(after + 1) * 100}%` } : undefined}
     >
-      {words}
+      <span className={cn('px-0.5', ground)}>{words}</span>
     </span>
   );
 }
-
-const idOf = (place: OwnerPlace) =>
-  place?.cell.kind === 'booking' ? place.cell.booking.id : (place?.cell.kind ?? null);
 
 /**
  * `places` are the visual rows. A booking lies along a row in the day view (`along="row"`) and
@@ -95,6 +95,12 @@ export function buildOwnerCells({
 }): (GridCell | null)[][] {
   const at = (row: number, column: number) => places[row]?.[column] ?? null;
   const [down, right] = along === 'row' ? [0, 1] : [1, 0];
+  /** Cells with the same id are drawn as one run. The chosen time is a run of its own */
+  const idOf = (place: OwnerPlace) => {
+    if (place?.cell.kind === 'booking') return place.cell.booking.id;
+    if (place && selected(place)) return 'chosen';
+    return place?.cell.kind ?? null;
+  };
   /** How many cells before this one belong to the same thing */
   const behind = (row: number, column: number) => {
     let count = 0;
@@ -130,14 +136,13 @@ export function buildOwnerCells({
         const { label: source, icon: Icon } = SOURCES[booking.source];
         const name = booking.source === 'BLOCK' ? booking.note : booking.customerName;
         const note = statusNote(booking);
-        label += [
-          booking.source === 'BLOCK' ? 'đã khóa' : `đơn ${source.toLowerCase()}`,
+        // Source, name and status as written on the block, then what only the name says
+        const words = [
+          booking.source === 'BLOCK' ? 'đã khóa giờ' : `đơn ${source.toLowerCase()}`,
           name,
           note?.toLowerCase(),
-          `từ ${formatTimeRangeOfDay(booking.startMinute, booking.endMinute)}`,
-        ]
-          .filter(Boolean)
-          .join(', ');
+        ];
+        label += `${words.filter(Boolean).join(' ')}, từ ${formatTimeRangeOfDay(booking.startMinute, booking.endMinute)}`;
 
         // A block of one half hour is narrow: a shorter word and less room around it
         const narrow = along === 'row' && before === 0 && after === 0;
@@ -164,8 +169,7 @@ export function buildOwnerCells({
               )}
               style={{ width: `${(after + 1) * 100}%` }}
             >
-              {sourceLine}
-              {name && <span className="truncate">{name}</span>}
+              {sourceLine} {name && <span className="truncate">{name}</span>}{' '}
               {note && <span className="truncate font-medium">{note}</span>}
             </span>
           );
@@ -176,8 +180,7 @@ export function buildOwnerCells({
             <span className="flex w-full min-w-0 flex-col px-1 text-left text-xs leading-4">
               {before === 0 ? (
                 <>
-                  {sourceLine}
-                  {second && <span className="truncate">{second}</span>}
+                  {sourceLine} {second && <span className="truncate">{second}</span>}
                 </>
               ) : (
                 name && note && <span className="truncate font-medium">{note}</span>
@@ -194,23 +197,34 @@ export function buildOwnerCells({
           bookingClassName(booking),
           chosen && 'bg-ball',
         );
+      } else if (chosen) {
+        label += 'đang chọn';
+        // One outline around the whole chosen time
+        const [start, end] =
+          along === 'row' ? ['border-l-2', 'border-r-2'] : ['border-t-2', 'border-b-2'];
+        className = cn(
+          SELECTED_CLASS,
+          along === 'row' ? 'border-y-2' : 'border-x-2',
+          before === 0 && start,
+          after === 0 && end,
+        );
       } else if (cell.kind === 'free' || cell.kind === 'started' || cell.kind === 'block-only') {
         const { spoken, written } = OPEN[cell.kind];
-        label += chosen ? 'đang chọn' : spoken;
-        className = chosen
-          ? cn(SELECTED_CLASS, 'border-2')
-          : cell.kind === 'started'
+        label += spoken;
+        className =
+          cell.kind === 'started'
             ? cn('border-2 bg-ground', SPORT_BORDERS[court.sport])
             : stateClassName('AVAILABLE', court.sport);
         // The words are written once over a run, where they fit
-        if (written && !chosen && before === 0 && (along === 'column' || after > 0)) {
-          content = runWords(written, along, after);
+        if (written && before === 0 && (along === 'column' || after > 0)) {
+          const ground = cell.kind === 'started' ? 'bg-ground' : SPORT_BACKGROUNDS[court.sport];
+          content = runWords(written, along, after, ground);
         }
       } else {
         label += FREE_REASONS[cell.kind].short.toLowerCase();
         className = stateClassName('CLOSED', court.sport);
         if (before === 0 && (along === 'row' || cell.kind !== 'past')) {
-          content = runWords(FREE_REASONS[cell.kind].short, along, after);
+          content = runWords(FREE_REASONS[cell.kind].short, along, after, 'bg-ground');
         }
       }
 

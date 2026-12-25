@@ -5,6 +5,7 @@ import {
   canMarkNoShow,
   cellAt,
   firstMinuteAfter,
+  isPicked,
   parseCalendar,
   placeBooking,
   shownMinutes,
@@ -161,4 +162,20 @@ it('keeps the last half hour before closing open while a game that covers it is 
     }),
   );
   expect(kindAt(1410, { ...late, bookings: [taken] })).toBe('past');
+});
+
+it('marks every half hour of the chosen range, on its court and day only', () => {
+  const picked = { courtId: 'c1', date: TODAY, startMinute: 450, endMinute: 540 };
+  const at = (minute: number, courtId = 'c1', date = TODAY) =>
+    isPicked(picked, courtId, date, minute);
+  expect([420, 450, 480, 510, 540].map((minute) => at(minute))).toEqual([
+    false,
+    true,
+    true,
+    true,
+    false,
+  ]);
+  expect(at(450, 'c2')).toBe(false);
+  expect(at(450, 'c1', '2026-12-26')).toBe(false);
+  expect(isPicked(null, 'c1', TODAY, 450)).toBe(false);
 });

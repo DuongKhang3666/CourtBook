@@ -4,7 +4,13 @@ import { SLOT_MINUTES, type Sport } from '@courtbook/shared';
 import { SlotGrid } from '@/components/booking/slot-grid';
 import { formatDate, formatMinute } from '@/lib/format';
 import { instantOf } from '@/lib/booking/grid-slots';
-import { cellAt, type CalendarState, type PlacedBooking } from '@/lib/owner/calendar';
+import {
+  cellAt,
+  type CalendarState,
+  type PlacedBooking,
+  isPicked,
+  type PickedRange,
+} from '@/lib/owner/calendar';
 import { SPORT_BACKGROUNDS } from '@/lib/venues/sports';
 import { buildOwnerCells, isOpen, type OwnerPlace } from './calendar-cells';
 
@@ -21,6 +27,8 @@ export type GridData = {
   now: number;
   /** The free cell or booking that the panel is about */
   state: Pick<CalendarState, 'add' | 'bookingId'>;
+  /** The times the form for a free cell has chosen */
+  picked: PickedRange | null;
   onPick: (place: NonNullable<OwnerPlace>) => void;
   onClear: () => void;
 };
@@ -29,15 +37,12 @@ function placeOf(data: GridData, court: Court, date: string, minute: number): Ow
   return { court, date, minute, cell: cellAt({ ...data, court, date, minute, hours: data }) };
 }
 
-function isSelected({ state }: GridData, place: NonNullable<OwnerPlace>) {
+function isSelected({ state, picked }: GridData, place: NonNullable<OwnerPlace>) {
   if (place.cell.kind === 'booking') return place.cell.booking.id === state.bookingId;
   const { add } = state;
-  return (
-    add !== null &&
-    add.courtId === place.court.id &&
-    add.date === place.date &&
-    add.minute === place.minute
-  );
+  if (add === null) return false;
+  if (picked) return isPicked(picked, place.court.id, place.date, place.minute);
+  return add.courtId === place.court.id && add.date === place.date && add.minute === place.minute;
 }
 
 const cellsOf = (

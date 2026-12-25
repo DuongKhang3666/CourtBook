@@ -6,6 +6,7 @@ import { ENV, type Env } from './config/env';
 import { AllExceptionsFilter } from './errors/all-exceptions.filter';
 import { liveness } from './health/liveness';
 import { checkOrigin } from './http/check-origin';
+import { redirectToWeb } from './http/redirect-to-web';
 import { requestId } from './http/request-id';
 import { securityHeaders } from './http/security-headers';
 
@@ -26,6 +27,7 @@ export function configureApp(app: INestApplication) {
   app.use(securityHeaders);
   app.use(checkOrigin(env.WEB_ORIGIN));
   app.use(cookieParser());
+  app.use(redirectToWeb(env.WEB_ORIGIN));
   app.use(`/${API_PREFIX}/health/live`, liveness);
   app.setGlobalPrefix(API_PREFIX);
   app.useGlobalFilters(new AllExceptionsFilter());

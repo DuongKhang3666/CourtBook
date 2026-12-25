@@ -42,6 +42,26 @@ describe('API with a real PostgreSQL', () => {
     });
   });
 
+  it.each(['get', 'head'] as const)(
+    'sends a visitor of the bare address (%s) to the web app',
+    async (method) => {
+      // Nothing the caller sends may decide the target
+      const response = await request(app.getHttpServer())
+        [method]('/?next=https://evil.example&url=//evil.example')
+        .set('Host', 'evil.example')
+        .set('X-Forwarded-Host', 'evil.example')
+        .expect(302);
+
+      expect(response.headers.location).toBe(testEnv.WEB_ORIGIN);
+    },
+  );
+
+  it('still answers 404 to other paths outside the API', async () => {
+    for (const path of ['/missing', '//evil.example', '/api', '/api/v1']) {
+      await request(app.getHttpServer()).get(path).expect(404);
+    }
+  });
+
   it('can enable btree_gist, which the booking constraint needs', async () => {
     const prisma = app.get(PrismaService);
 

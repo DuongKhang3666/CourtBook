@@ -115,7 +115,7 @@ Trên Render, mở **Environment**, sửa rồi lưu (Render tự deploy lại):
 | `WEB_ORIGIN` | Địa chỉ web ở bước 6, ví dụ `https://courtbook.vercel.app` |
 | `API_URL`    | Địa chỉ Render của API                                     |
 
-**Đúng khi:** `<địa chỉ web>/api/v1/health` trả `{"status":"ok","database":"up"}`, và đăng nhập bằng `demo.khach1@example.test` được. **Lỗi 403** khi đăng nhập là `WEB_ORIGIN` không đúng địa chỉ đang mở.
+**Đúng khi:** `<địa chỉ web>/api/v1/health` trả `{"status":"ok","database":"up"}`, và đăng nhập bằng `demo.khach1@example.test` được. **Lỗi 403** khi đăng nhập là `WEB_ORIGIN` không đúng địa chỉ đang mở. Mở địa chỉ Render không kèm đường dẫn sẽ được chuyển sang web, đó là đúng.
 
 ## 8. Đặt `TRUST_PROXY_HOPS`
 

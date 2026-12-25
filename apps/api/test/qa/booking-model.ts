@@ -35,8 +35,10 @@ export const RULES = {
   ownerRefundPercent: 100,
 };
 
-/** The meaning of vnp_ResponseCode and vnp_TransactionStatus. */
-export function verdictOf(code: string, status: string): Verdict {
+export type Codes = [vnpResponseCode: string, vnpTransactionStatus: string];
+
+/** The meaning of the two codes together. */
+export function verdictOf([code, status]: Codes): Verdict {
   if (code === '07' || (code === '00' && status === '07')) return 'suspected';
   return code === '00' && status === '00' ? 'paid' : 'failed';
 }
@@ -61,6 +63,8 @@ export type ModelPayment = {
   amount: number;
   status: string;
   refundAmount: number;
+  /** What VNPay said in the call that decided the status. Missing before that. */
+  codes?: Codes;
   /** The number of the admin who sent the money back. */
   refundedBy?: number;
 };
@@ -159,13 +163,15 @@ export class Model {
   }
 
   /** VNPay reports a payment. Returns the RspCode. */
-  settle(txnRef: string, amount: number, verdict: Verdict): string {
+  settle(txnRef: string, amount: number, codes: Codes): string {
+    const verdict = verdictOf(codes);
     const booking = this.bookings.find((one) => one.payments.some((p) => p.txnRef === txnRef));
     const payment = booking?.payments.find((one) => one.txnRef === txnRef);
     if (!booking || !payment) return '01';
     if (payment.amount !== amount) return '04';
     const open = verdict === 'failed' ? ['PENDING'] : RULES.takesMoney;
     if (!open.includes(payment.status)) return '02';
+    payment.codes = codes;
     if (verdict === 'failed') {
       payment.status = 'FAILED';
       return '00';
@@ -238,6 +244,10 @@ export class Model {
     booking.state = 'MISSED';
     return 200;
   }
+
+  /** Whether the admin is warned before sending the money back. */
+  isSuspected = ({ codes }: ModelPayment) =>
+    codes !== undefined && verdictOf(codes) === 'suspected';
 
   giveBack(payment: ModelPayment, admin: number): number {
     if (payment.status === 'REFUND_PENDING') {

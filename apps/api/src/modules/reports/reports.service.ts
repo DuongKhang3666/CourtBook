@@ -1,8 +1,9 @@
 import type { ReportSummaryQuery, ReportSummaryResponse } from '@courtbook/shared';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { Prisma } from '../../generated/prisma/client';
 import { foundOrThrow } from '../auth/ownership';
+import { tooBusy } from '../bookings/booking-errors';
 import { datesOf, type Period, previousPeriodOf } from './report-period';
 import {
   dailyTotalsSql,
@@ -17,6 +18,8 @@ const rateOf = (booked: number, capacity: number) => (capacity > 0 ? booked / ca
 
 @Injectable()
 export class ReportsService {
+  private readonly logger = new Logger(ReportsService.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async summary(
@@ -35,17 +38,7 @@ export class ReportsService {
     const current = { from, to };
     const previous = previousPeriodOf(current);
 
-    // One snapshot for all three, so that a booking made meanwhile is in all figures or in none
-    const [days, hours, previousHours] = await this.prisma.$transaction(
-      [
-        this.prisma.$queryRaw<DailyTotals[]>(dailyTotalsSql(scope, previous.from, to)),
-        this.prisma.$queryRaw<HourlyOccupancy[]>(hourlyOccupancySql(scope, from, to)),
-        this.prisma.$queryRaw<HourlyOccupancy[]>(
-          hourlyOccupancySql(scope, previous.from, previous.to),
-        ),
-      ],
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+    const [days, hours, previousHours] = await this.readFigures(scope, current, previous);
     const byDate = new Map(days.map((day) => [day.date, day]));
 
     return {
@@ -60,6 +53,32 @@ export class ReportsService {
         occupancyRate: rateOf(booked, capacity),
       })),
     };
+  }
+
+  /** One snapshot for all three, so that a booking made meanwhile is in all figures or in none. */
+  private async readFigures(scope: ReportScope, current: Period, previous: Period) {
+    try {
+      return await this.prisma.$transaction(
+        [
+          this.prisma.$queryRaw<DailyTotals[]>(dailyTotalsSql(scope, previous.from, current.to)),
+          this.prisma.$queryRaw<HourlyOccupancy[]>(
+            hourlyOccupancySql(scope, current.from, current.to),
+          ),
+          this.prisma.$queryRaw<HourlyOccupancy[]>(
+            hourlyOccupancySql(scope, previous.from, previous.to),
+          ),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
+    } catch (error) {
+      // P2028: no free connection, or not finished within the 5 seconds of a transaction. The
+      // server is busy, nothing is broken: answer 503, as bookings do.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028') {
+        this.logger.error(error);
+        throw tooBusy();
+      }
+      throw error;
+    }
   }
 }
 

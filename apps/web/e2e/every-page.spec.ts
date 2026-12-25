@@ -60,8 +60,9 @@ for (const [role, { start, atLeast, ...account }] of Object.entries(ROLES)) {
         await page.waitForLoadState('networkidle');
         // "CourtBook" alone is what a page without a title of its own gets
         expect(await page.title()).toMatch(/^.+ · CourtBook$|^CourtBook: .+/);
-        const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-        expect(extra, 'width beyond the screen').toBe(0);
+        // Not innerWidth: a phone zooms out on a page that is too wide, and that number grows
+        const width = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(width, 'no sideways scrolling').toBe(page.viewportSize()!.width);
         // Words that only the code knows
         await expect(page.locator('body')).not.toContainText(
           /undefined|NaN|Invalid Date|\[object|PENDING_|REFUND_|CONFIRMED|NO_SHOW/,

@@ -27,8 +27,9 @@ async function tap(control: Locator) {
 }
 
 async function expectNoSidewaysScroll(page: Page) {
-  const extra = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  expect(await extra(), `extra width of ${page.url()}`).toBe(0);
+  // Not innerWidth: a phone zooms out on a page that is too wide, and that number grows with it
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width, `width of ${page.url()}`).toBe(page.viewportSize()!.width);
 }
 
 async function pickHour(page: Page, court: LiveCourt, time: string, times: string) {

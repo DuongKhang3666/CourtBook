@@ -76,7 +76,7 @@ test.describe('signed in', () => {
     await page.goto(`/payment/result?${vnpayQuery()}`);
 
     // VNPay says paid, the booking does not: no word of "booked" and nothing to press
-    await expect(main(page)).toContainText('Bạn chưa cần trả lại.');
+    await expect(main(page)).toContainText('Bạn chưa cần thanh toán lại.');
     await expect(main(page)).not.toContainText('Đã đặt sân');
     await expect(main(page).getByRole('button')).toHaveCount(0);
     await expect.poll(() => asked.bookings, { timeout: 8_000 }).toBeGreaterThanOrEqual(2);

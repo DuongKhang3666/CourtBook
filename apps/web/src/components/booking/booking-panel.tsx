@@ -12,9 +12,16 @@ import { ErrorState } from '@/components/error-state';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DateStrip } from '@/components/venue/date-strip';
-import { useAvailability, useCreateBooking, useQuote } from '@/lib/booking/api';
+import { useAvailability, useCreateBooking, useMyHolds, useQuote } from '@/lib/booking/api';
 import { bookableDates } from '@/lib/booking/dates';
-import { cheapestPrice, serverNow, toCourtCells, type CourtCells } from '@/lib/booking/grid-slots';
+import {
+  cheapestPrice,
+  holdsCell,
+  markOwnHolds,
+  serverNow,
+  toCourtCells,
+  type CourtCells,
+} from '@/lib/booking/grid-slots';
 import { holdProblem, type HoldProblem } from '@/lib/booking/hold-problem';
 import { rememberSeenTotal } from '@/lib/booking/seen-total';
 import { noticeText, URL_PROBLEMS } from '@/lib/booking/messages';
@@ -47,6 +54,7 @@ import {
 import { useMediaQuery } from '@/lib/use-media-query';
 import { useNow } from '@/lib/use-now';
 import { BookingBar } from './booking-bar';
+import { OwnHold } from './own-hold';
 import { CourtTabs } from './court-tabs';
 import { CourtRowsGrid, HourRowsGrid } from './booking-grid';
 import { GridLegend } from './legend';
@@ -68,12 +76,18 @@ export function BookingPanel({
   const { date } = link;
 
   const availability = useAvailability(venue.id, date);
+  const { data: user, isError: userFailed, refetch: refetchUser } = useCurrentUser();
+  const myHolds = useMyHolds(user?.role === 'CUSTOMER');
+  const holds = myHolds.data?.filter((held) => held.date === date) ?? [];
   const now = useNow(30_000);
   const courts = availability.data
-    ? toCourtCells(
-        availability.data.courts,
-        availability.data.date,
-        serverNow(availability.data.serverTime, availability.dataUpdatedAt, now),
+    ? markOwnHolds(
+        toCourtCells(
+          availability.data.courts,
+          availability.data.date,
+          serverNow(availability.data.serverTime, availability.dataUpdatedAt, now),
+        ),
+        holds,
       )
     : null;
 
@@ -81,14 +95,19 @@ export function BookingPanel({
   const linkCourt = courts?.find((court) => court.id === link.courtId);
   const selection = linkCourt ? selectionFromLink(link, linkCourt.cells) : null;
 
-  const { data: user, isError: userFailed, refetch: refetchUser } = useCurrentUser();
   const hold = useCreateBooking();
   const holding = hold.isPending || hold.isSuccess;
   // The button only locks with the next render: a double click would get through before that
   const pressed = useRef(false);
   const [problem, setProblem] = useState<HoldProblem | null>(null);
   const [notice, setNotice] = useState<React.ReactNode>(null);
-  const [lost, setLost] = useState<{ href: string; text: string } | null>(null);
+  const [lost, setLost] = useState<{
+    href: string;
+    text: string;
+    courtId?: string;
+    startMinute: number;
+    endMinute?: number;
+  } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   // The page says why something from the link is gone, until the visitor does something
   const [urlProblem, setUrlProblem] = useState(initialUrlProblem);
@@ -114,7 +133,8 @@ export function BookingPanel({
   // A time from the URL that is over or taken (also while it was selected) is dropped and the
   // visitor is told. Old data may still say what was true before, so only fresh data decides, and
   // our own hold must not count as "taken".
-  const settled = courts !== null && !availability.isFetching && !holding;
+  // Nor while it is still unknown which holds are our own
+  const settled = courts !== null && !availability.isFetching && !holding && !myHolds.isFetching;
   const hasTime = link.startMinute !== undefined;
   const dropped = settled && hasTime && !selection ? venueHref(venue.slug, link) : null;
   if (dropped && dropped !== lost?.href) {
@@ -127,7 +147,13 @@ export function BookingPanel({
     const text = isPast
       ? `Giờ ${time} đã qua nên đã bỏ chọn.`
       : `Giờ ${time}${linkCourt ? ` ở ${linkCourt.name}` : ''} không còn trống nên đã bỏ chọn.`;
-    setLost({ href: dropped, text });
+    setLost({
+      href: dropped,
+      text,
+      courtId: link.courtId,
+      startMinute: link.startMinute!,
+      endMinute: link.endMinute,
+    });
   }
 
   // Keeps the URL honest: without a time that was dropped, and with the end of one that has only
@@ -141,13 +167,16 @@ export function BookingPanel({
     if (correctedUrl) window.history.replaceState(null, '', correctedUrl);
   }, [correctedUrl]);
 
-  // Arriving with a time (from a venue card or after logging in): brings it into view once
+  // Arriving with a time (from a venue card or after logging in): brings it into view once. Also
+  // when it has just been dropped: the bar that says so only sticks while the grid is on screen
   const arriving = useRef(link.startMinute !== undefined);
   useEffect(() => {
-    if (!arriving.current || !selection) return;
-    const cell = document.querySelector(
-      `[data-key="${selection.courtId}:${selection.startMinute}"]`,
-    );
+    const time = selection ?? lost;
+    if (!arriving.current || !time) return;
+    const cell =
+      document.querySelector(`[data-key="${time.courtId}:${time.startMinute}"]`) ??
+      // Hours that are over are not drawn
+      (lost && document.querySelector('[data-slot-cell]'));
     if (!cell) return;
     arriving.current = false;
     cell.scrollIntoView({ block: 'center', inline: 'nearest' });
@@ -180,7 +209,11 @@ export function BookingPanel({
     const text = result.notice ? noticeText(result.notice, result.selection) : '';
     const changed = result.selection !== current;
     if (changed) forgetMessages();
-    setNotice(text || null);
+    const mine =
+      result.notice?.kind === 'NOT_FREE' && result.notice.state === 'YOURS'
+        ? holds.find((held) => holdsCell(held, court.id, minute))
+        : undefined;
+    setNotice(mine ? <OwnHold bookingId={mine.bookingId} /> : text || null);
     if (changed && result.selection) select(result.selection, court, text);
     else setAnnouncement(text);
   }
@@ -265,13 +298,17 @@ export function BookingPanel({
         ? formatTimeRangeOfDay(link.startMinute, link.endMinute)
         : `từ ${formatMinute(link.startMinute)}`
       : undefined;
+  // The time dropped on the way here is often the visitor's own, back from the checkout page
+  const lostToMe =
+    lost && holds.find((held) => holdsCell(held, lost.courtId ?? '', lost.startMinute));
   const shownNotice =
     notice ??
+    (lostToMe && <OwnHold bookingId={lostToMe.bookingId} />) ??
     (lost && (
       <>
         <p>{lost.text}</p>
-        {/* Often the customer's own hold, for example after going back from the checkout page */}
-        {user?.role === 'CUSTOMER' && (
+        {/* It may be the customer's own hold, when the list that would tell could not be read */}
+        {myHolds.isError && (
           <Link
             href="/me/bookings"
             className={buttonVariants({ variant: 'link', className: 'px-0' })}
@@ -282,6 +319,18 @@ export function BookingPanel({
       </>
     ));
   const showBar = Boolean(barTime || problem || shownNotice);
+
+  const legend = courts && (
+    <GridLegend
+      priceNote={wide}
+      sports={[...new Set(courts.map((court) => court.sport))]}
+      states={new Set(courts.flatMap((court) => court.cells.map((cell) => cell.state)))}
+      hasPeak={courts.some((court) => {
+        const cheapest = cheapestPrice(court.cells);
+        return court.cells.some((cell) => cell.price !== null && cell.price > cheapest!);
+      })}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -296,7 +345,7 @@ export function BookingPanel({
         }))}
       />
       <p className="sr-only" aria-live="polite">
-        {lost?.text ?? announcement}
+        {lostToMe ? 'Bạn đang giữ giờ này, chưa trả cọc.' : (lost?.text ?? announcement)}
       </p>
 
       {!courts ? (
@@ -345,15 +394,9 @@ export function BookingPanel({
               Ngày này không còn giờ nào đặt được: sân đã kín, đã qua giờ hoặc chưa mở.
             </EmptyState>
           )}
-          <GridLegend
-            sports={[...new Set(courts.map((court) => court.sport))]}
-            states={new Set(courts.flatMap((court) => court.cells.map((cell) => cell.state)))}
-            hasPeak={courts.some((court) => {
-              const cheapest = cheapestPrice(court.cells);
-              return court.cells.some((cell) => cell.price !== null && cell.price > cheapest!);
-            })}
-          />
-          {!selection && courts.some(hasFreeCell) && (
+          {/* On a phone the grid comes first: a newcomer should see hours and prices at once */}
+          {wide && legend}
+          {wide && !selection && courts.some(hasFreeCell) && (
             <p>Chạm vào một ô trống để chọn giờ. Mỗi lần đặt từ 1 đến 4 giờ.</p>
           )}
           {wide ? (
@@ -361,6 +404,7 @@ export function BookingPanel({
           ) : (
             activeCourt && (
               <CourtTabs
+                caption="Giá trong ô là giá mỗi 30 phút. Đặt 1–4 giờ."
                 courts={courts.map((court) => ({
                   id: court.id,
                   name: court.name,
@@ -398,6 +442,7 @@ export function BookingPanel({
               </CourtTabs>
             )
           )}
+          {!wide && legend}
         </>
       )}
 

@@ -14,6 +14,7 @@ import {
 } from '@courtbook/shared';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
+import { vietnamMoment } from '@/lib/format';
 
 // Often enough to see a slot go, rare enough for a free server. TanStack Query pauses the timer
 // while the tab is in the background and asks again as soon as the visitor comes back.
@@ -149,6 +150,38 @@ export const vnpayReturnQuery = (key: string) =>
   });
 
 export const useVnpayReturn = (key: string) => useQuery(vnpayReturnQuery(key));
+
+/**
+ * The customer's unpaid holds, as ranges of a day in Vietnam, so that the grid can tell them from
+ * those of others. A customer can have two at most, so one long page is enough.
+ */
+export function useMyHolds(enabled: boolean) {
+  return useQuery({
+    queryKey: ['my-bookings', 'holds'],
+    queryFn: ({ signal }) =>
+      api.request('/me/bookings?tab=UPCOMING&limit=50', {
+        schema: myBookingsResponseSchema,
+        signal,
+      }),
+    select: ({ items }) =>
+      items
+        .filter((booking) => booking.status === 'PENDING_PAYMENT')
+        .map((booking) => {
+          const { date, minute } = vietnamMoment(booking.startAt);
+          const length = (Date.parse(booking.endAt) - Date.parse(booking.startAt)) / 60_000;
+          return {
+            bookingId: booking.id,
+            courtId: booking.court.id,
+            date,
+            startMinute: minute,
+            endMinute: minute + length,
+          };
+        }),
+    enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+  });
+}
 
 export function useMyBookings(tab: BookingTab, page: number) {
   return useQuery({

@@ -205,7 +205,7 @@ function Watching({ bookingId, txnRef, reportedPaid, cancelledAtVnpay }: Returne
             className="size-5 shrink-0 motion-safe:animate-spin"
             strokeWidth={1.75}
           />
-          Bạn chưa cần trả lại.
+          Bạn chưa cần thanh toán lại.
         </p>
       )}
       {slow && (

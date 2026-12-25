@@ -29,9 +29,9 @@ export function VenueInfo({ venue }: { venue: VenueDetail }) {
   ];
 
   return (
-    <dl className="flex flex-col gap-3">
+    <dl className="max-md:type-caption flex min-w-0 flex-col gap-1.5 md:gap-3">
       {rows.map(({ icon: Icon, label, value }) => (
-        <div key={label} className="flex gap-3">
+        <div key={label} className="flex gap-2 md:gap-3">
           <dt className="shrink-0">
             <Icon aria-hidden="true" className="mt-0.5 size-5" strokeWidth={1.75} />
             <span className="sr-only">{label}</span>

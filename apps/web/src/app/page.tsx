@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/empty-state';
 import { ServerErrorState } from '@/components/server-error-state';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ChooseDate } from '@/components/venue/choose-date';
 import { DateSelect } from '@/components/venue/date-select';
 import { DistrictField } from '@/components/venue/district-field';
 import { SearchForm } from '@/components/venue/search-form';
@@ -42,9 +43,12 @@ export default async function HomePage() {
           districtId="search-district"
           districtField={<DistrictField id="search-district" />}
           dateField={
-            <Suspense fallback={<DateSelect today={today} selected={today} />}>
-              <HomeDateSelect today={today} />
-            </Suspense>
+            <>
+              <DateSelect today={today} selected={today} />
+              <Suspense fallback={null}>
+                <ShownDay today={today} />
+              </Suspense>
+            </>
           }
         />
       </div>
@@ -72,10 +76,12 @@ async function shownDay(today: string) {
   return data?.total === 0 ? addDays(today, 1) : today;
 }
 
-async function HomeDateSelect({ today }: { today: string }) {
-  const date = await shownDay(today);
-  // A new box when the day changes: a select keeps its first default otherwise
-  return <DateSelect key={date} today={today} selected={date} />;
+/**
+ * Waits for the API beside the date box, not around it: swapping the box for one with another
+ * default would throw away what the visitor chose while waiting.
+ */
+async function ShownDay({ today }: { today: string }) {
+  return <ChooseDate today={today} date={await shownDay(today)} />;
 }
 
 /**

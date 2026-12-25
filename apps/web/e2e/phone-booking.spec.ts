@@ -188,6 +188,8 @@ test('an hour that somebody takes during the sign-up is dropped, and another one
   await expect(bar(page)).toContainText(
     `Giờ 18:00–19:00 ở ${court.name} không còn trống nên đã bỏ chọn.`,
   );
+  // Said where it is seen, not only somewhere on the page
+  await expect(bar(page).getByText(/không còn trống nên đã bỏ chọn/)).toBeInViewport();
   await expect(holdButton(page)).toBeHidden();
   expect(choice(page)).toEqual({ date, court: court.id });
   await expect(cell(page, court, '18:30')).toHaveAccessibleName(/đang có người giữ/);

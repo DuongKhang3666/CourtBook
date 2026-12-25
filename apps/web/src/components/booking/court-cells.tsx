@@ -13,6 +13,7 @@ import type { GridCell } from './slot-grid';
 export const STATE_TEXT: Record<Exclude<CellState, 'AVAILABLE'>, string> = {
   BOOKED: 'Đã đặt',
   HELD: 'Đang giữ',
+  YOURS: 'Bạn giữ',
   TOO_SHORT: 'Dưới 1 giờ',
   PAST: 'Đã qua',
   CLOSED: 'Không mở',
@@ -23,6 +24,7 @@ const SPOKEN: Record<CellState, string> = {
   AVAILABLE: 'còn trống',
   BOOKED: 'đã đặt',
   HELD: 'đang có người giữ',
+  YOURS: 'bạn đang giữ',
   TOO_SHORT: 'trống dưới 1 giờ, không đặt được',
   PAST: 'đã qua',
   CLOSED: 'không mở',
@@ -36,6 +38,7 @@ export function stateClassName(state: CellState, sport: Sport) {
     case 'BOOKED':
       return 'border border-line bg-court-cover bg-hatch';
     case 'HELD':
+    case 'YOURS':
       // No width here: the outline goes around the whole block, see outlineOf
       return 'border-dashed border-muted-foreground bg-court-cover';
     case 'TOO_SHORT':
@@ -49,7 +52,7 @@ export const SELECTED_CLASS =
   'border-ink bg-ball text-ink transition-colors duration-150 motion-reduce:transition-none';
 
 /** States whose outline goes around a whole block of cells, not around each cell */
-const OUTLINED: Run['kind'][] = ['HELD', 'SELECTED'];
+const OUTLINED: Run['kind'][] = ['HELD', 'YOURS', 'SELECTED'];
 
 /** Neighbouring cells of one visual row that look alike, so that they can share one label. */
 type Run = { first: number; length: number; kind: CellState | 'SELECTED' };
@@ -147,7 +150,7 @@ export function buildCells({
             <span
               className={cn(
                 'px-0.5',
-                slot.state === 'BOOKED' || slot.state === 'HELD' ? 'bg-court-cover' : 'bg-ground',
+                ['BOOKED', 'HELD', 'YOURS'].includes(slot.state) ? 'bg-court-cover' : 'bg-ground',
                 slot.state === 'BOOKED' && 'text-ink',
               )}
             >

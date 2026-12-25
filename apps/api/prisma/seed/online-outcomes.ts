@@ -78,7 +78,8 @@ export function playOutcome(
   random: Random,
   today: number,
 ) {
-  const { startAt } = draft.booking;
+  // Until a customer takes it, a new booking belongs to the owner of the venue
+  const { startAt, createdById: ownerId } = draft.booking;
   const start = startAt.getTime();
   const isPast = start < today;
   const latest = Math.min(start, today);
@@ -141,14 +142,15 @@ export function playOutcome(
 
       draft.holdFor(customer, booked);
       const payment = draft.pay(booked + 2 * MINUTE_MS);
-      draft.cancel(cancelled, byOwner ? OWNER_REASON : random.pick(CUSTOMER_REASONS));
+      if (byOwner) draft.cancel(cancelled, ownerId, OWNER_REASON);
+      else draft.cancel(cancelled, customer.id, random.pick(CUSTOMER_REASONS));
       draft.refund(payment, byOwner ? 100 : refundPercentOf(startAt, cancelledAt), cancelled);
       break;
     }
 
     case 'CANCELLED_UNPAID':
       draft.holdFor(customer, created);
-      draft.cancel(created + 4 * MINUTE_MS, null);
+      draft.cancel(created + 4 * MINUTE_MS, customer.id, null);
       break;
 
     case 'EXPIRED_AFTER_FAILURE':

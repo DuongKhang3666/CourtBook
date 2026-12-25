@@ -26,6 +26,13 @@ export const bookingInclude = {
 
 type BookingRow = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
 
+/** Tells the customer which side cancelled without giving away who it was. */
+function cancelledBy({ cancelledById, userId }: BookingRow): Booking['cancelledBy'] {
+  if (cancelledById === null) return null;
+  // Only the customer and the owner of the venue may cancel
+  return cancelledById === userId ? 'CUSTOMER' : 'OWNER';
+}
+
 const toText = (date: Date | null) => date?.toISOString() ?? null;
 
 /** The customer's view of a booking at `now`. The controller drops every field not in the schema. */
@@ -38,6 +45,7 @@ export function toBooking(row: BookingRow, now: Date): Booking {
     endAt: row.endAt.toISOString(),
     holdExpiresAt: toText(row.holdExpiresAt),
     cancelledAt: toText(row.cancelledAt),
+    cancelledBy: cancelledBy(row),
     createdAt: row.createdAt.toISOString(),
     payAtVenueAmount: row.totalAmount - row.depositAmount,
     venue,

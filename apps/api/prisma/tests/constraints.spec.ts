@@ -240,6 +240,42 @@ describe('database constraints', () => {
       },
     );
 
+    it('bookings_cancelled_by_valid needs a time for whoever cancelled, but not the reverse', async () => {
+      const cancelled = { status: 'CANCELLED', cancelledById: customerId } as const;
+
+      await expectRefused(
+        book('18:00', '19:00', cancelled),
+        CHECK_VIOLATION,
+        'bookings_cancelled_by_valid',
+      );
+      await book('18:00', '19:00', { ...cancelled, cancelledAt: at('12:00') });
+      // Bookings from before the column existed
+      await book('18:00', '19:00', { status: 'CANCELLED', cancelledAt: at('12:00') });
+    });
+
+    it('payments_refunded_by_valid needs a time for whoever refunded, but not the reverse', async () => {
+      const { id: bookingId } = await book('18:00', '19:00');
+      const refund = (data: Partial<Prisma.PaymentUncheckedCreateInput>) =>
+        prisma.payment.create({
+          data: {
+            bookingId,
+            txnRef: `REFUND-${++sequence}`,
+            amount: 30_000,
+            refundAmount: 30_000,
+            status: 'REFUNDED',
+            ...data,
+          },
+        });
+
+      await expectRefused(
+        refund({ refundedById: ownerId }),
+        CHECK_VIOLATION,
+        'payments_refunded_by_valid',
+      );
+      await refund({ refundedById: ownerId, refundedAt: at('12:00') });
+      await refund({ refundedAt: at('12:00') });
+    });
+
     it('accepts a deposit equal to the total', async () => {
       await book('18:00', '19:00', { totalAmount: 500, depositAmount: 500 });
     });

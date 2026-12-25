@@ -88,6 +88,8 @@ export const adminRefundSchema = z.object({
   txnRef: z.string(),
   /** Transaction number at VNPay, needed to look the payment up there. */
   providerTxnNo: z.string().nullable(),
+  /** From VNPay. 07 means that the money was taken but the payment looks like fraud. */
+  responseCode: z.string().nullable(),
   status: refundStatusSchema,
   /** The deposit that was paid. */
   amount: moneySchema,
@@ -95,6 +97,8 @@ export const adminRefundSchema = z.object({
   refundAmount: moneySchema,
   paidAt: instantSchema.nullable(),
   refundedAt: instantSchema.nullable(),
+  /** Name of the admin who completed the refund. Null while pending, and for old refunds. */
+  refundedBy: z.string().nullable(),
   booking: z.object({
     id: idSchema,
     code: z.string(),

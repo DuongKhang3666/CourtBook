@@ -1,6 +1,6 @@
 import { HOLD_MINUTES } from '@courtbook/shared';
 import type { Booking, Payment } from '../../src/generated/prisma/client';
-import type { DemoUser } from './demo-data';
+import { ADMIN, type DemoUser } from './demo-data';
 import { demoId } from './ids';
 import type { Random } from './random';
 import { depositOf } from './rules';
@@ -54,6 +54,7 @@ export class BookingDraft {
       refundAmount: 0,
       paidAt: null,
       refundedAt: null,
+      refundedById: null,
       createdAt: new Date(createdAt),
       updatedAt: new Date(createdAt),
     };
@@ -94,13 +95,15 @@ export class BookingDraft {
         requestedAt + 3 * HOUR_MS,
         requestedAt + REFUND_WAIT_MS,
       );
+      payment.refundedById = ADMIN.id;
       payment.updatedAt = payment.refundedAt;
     }
   }
 
-  cancel(cancelledAt: number, cancelReason: string | null) {
+  cancel(cancelledAt: number, cancelledById: string, cancelReason: string | null) {
     this.changeStatus('CANCELLED', cancelledAt);
     this.booking.cancelledAt = new Date(cancelledAt);
+    this.booking.cancelledById = cancelledById;
     this.booking.cancelReason = cancelReason;
   }
 

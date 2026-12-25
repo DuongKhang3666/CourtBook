@@ -17,6 +17,8 @@ export const SLOT_MINUTES = 30;
 export const MIN_BOOKING_MINUTES = 60;
 export const MAX_BOOKING_MINUTES = 240;
 export const MAX_ADVANCE_DAYS = 14;
+/** Owners plan repairs earlier than customers book. */
+export const MAX_BLOCK_ADVANCE_DAYS = 90;
 
 /** How long an unpaid online booking keeps its slot. */
 export const HOLD_MINUTES = 10;

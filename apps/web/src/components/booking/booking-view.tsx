@@ -80,7 +80,6 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
         <StatusBadge status={status} />
       </div>
 
-      {held && <HoldCountdown remaining={remaining} until={booking.holdExpiresAt!} />}
       {seenTotal !== null && seenTotal !== booking.totalAmount && (
         <p
           role="alert"
@@ -89,6 +88,35 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
           Giá đã đổi trước khi giữ chỗ: tổng tiền từ {formatMoney(seenTotal)} thành{' '}
           {formatMoney(booking.totalAmount)}. Số tiền bên dưới là giá mới.
         </p>
+      )}
+      {/* On top, so that a phone shows it without scrolling */}
+      {held && (
+        <HoldCountdown
+          remaining={remaining}
+          until={booking.holdExpiresAt!}
+          deposit={booking.depositAmount}
+        >
+          {page === 'checkout' ? (
+            <>
+              {booking.payments[0]?.status === 'PENDING' && (
+                <p>Nếu bạn vừa trả xong ở VNPay, hãy đợi đơn cập nhật trước khi thanh toán lại.</p>
+              )}
+              <PayDeposit
+                bookingId={booking.id}
+                amount={booking.depositAmount}
+                holdLeft={remaining}
+                onStale={reload}
+              />
+            </>
+          ) : (
+            <Link
+              href={`/checkout/${booking.id}`}
+              className={buttonVariants({ className: 'w-full sm:w-auto sm:self-start' })}
+            >
+              Thanh toán cọc {formatMoney(booking.depositAmount)}
+            </Link>
+          )}
+        </HoldCountdown>
       )}
       {status === 'EXPIRED' && (
         <div className="flex flex-col items-start gap-3">
@@ -115,19 +143,6 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
       <BookingFacts booking={booking} status={status} />
       {page === 'detail' && <Payments booking={booking} />}
 
-      {held && page === 'checkout' && (
-        <>
-          {booking.payments[0]?.status === 'PENDING' && (
-            <p>Nếu bạn vừa trả xong ở VNPay, hãy đợi đơn cập nhật trước khi trả lại.</p>
-          )}
-          <PayDeposit
-            bookingId={booking.id}
-            amount={booking.depositAmount}
-            holdLeft={remaining}
-            onStale={reload}
-          />
-        </>
-      )}
       {(status === 'PENDING_PAYMENT' || status === 'CONFIRMED') && (
         <>
           <CancellationPolicy startAt={booking.startAt} now={now} />
@@ -143,31 +158,28 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
           )}
         </>
       )}
-      {page === 'detail' && (
-        <CancelBooking
-          booking={booking}
-          available={
-            (status === 'PENDING_PAYMENT' || status === 'CONFIRMED') &&
-            Date.parse(booking.startAt) > now
-          }
-          refresh={refresh}
-        />
-      )}
+      <CancelBooking
+        booking={booking}
+        available={
+          (status === 'PENDING_PAYMENT' || status === 'CONFIRMED') &&
+          Date.parse(booking.startAt) > now
+        }
+        refresh={refresh}
+      />
 
       <div className="flex flex-wrap gap-2">
-        {page === 'checkout' ? (
+        {page === 'checkout' && (
           <Link href="/me/bookings" className={buttonVariants({ variant: 'outline' })}>
             Đơn của tôi
           </Link>
-        ) : (
-          held && (
-            <Link href={`/checkout/${booking.id}`} className={buttonVariants()}>
-              Thanh toán cọc {formatMoney(booking.depositAmount)}
-            </Link>
-          )
         )}
         <Link
-          href={`/venues/${booking.venue.slug}`}
+          href={venueHref(booking.venue.slug, {
+            // A day that is over cannot be shown any more
+            date:
+              Date.parse(booking.startAt) > now ? vietnamMoment(booking.startAt).date : undefined,
+            courtId: booking.court.id,
+          })}
           className={buttonVariants({ variant: 'outline' })}
         >
           Về trang cơ sở

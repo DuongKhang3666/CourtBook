@@ -14,6 +14,7 @@ import {
 import { allWeek, api, createVenue, dateIn, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
+import { randomFrom } from './random';
 
 // Races through HTTP. Afterwards the database is asked directly, in SQL, what was really saved:
 // the answers of the API alone could hide a double booking. Half of the requests go to a second
@@ -62,15 +63,6 @@ const overTheLimit = () => prisma.$queryRaw<unknown[]>`
   SELECT user_id, count(*)::int AS holds FROM bookings
   WHERE status = 'PENDING_PAYMENT' AND hold_expires_at > ${new Date()}
   GROUP BY user_id HAVING count(*) > 2`;
-
-/** The same random numbers on every run, so that a failure can be repeated. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
-}
 
 const overlaps = (a: Range, b: Range) =>
   a.courtId === b.courtId &&

@@ -5,6 +5,7 @@ import { book, createCustomers, type Range } from '../booking/helpers';
 import { allWeek, api, createVenue, dateIn, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
+import { randomFrom } from './random';
 
 // The money of section 4, calculated a second time in a different way: in minutes instead of slots
 // and with BigInt instead of numbers. Nothing here is imported from the pricing or booking code.
@@ -210,15 +211,6 @@ it.each<[string, [until: number, price: number][], [number, number], Money]>([
   expect((await amountsEverywhere(range, venue.id)).places).toEqual(inAllPlaces(money));
   expect(moneyOf(rules, range)?.money).toEqual(money);
 });
-
-/** The same random numbers on every run, so that a failure can be repeated. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
-}
 
 it('charges 300 random bookings the same in the quote, the grid and the database', async () => {
   const random = randomFrom(20_261_225);

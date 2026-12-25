@@ -6,6 +6,7 @@ import { book, cookieFor, createCustomers, type Customer, freezeTime } from '../
 import { allWeek, api, createVenue, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
+import { randomFrom } from './random';
 
 // The grid and POST /bookings are two pieces of code that must agree: every range of free cells
 // can be booked, and nothing else can. Both are only asked through HTTP. The clock is frozen, so
@@ -48,15 +49,6 @@ async function customerAt(now: Date) {
 const gridOf = async (venueId: string, date: string) =>
   (await api(app).get(`venues/${venueId}/availability?date=${date}`).expect(200))
     .body as AvailabilityResponse;
-
-/** The same random numbers on every run, so that a failure can be repeated. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
-}
 
 const idsOf = (rows: { id: string; status: string }[], status: string) =>
   rows.filter((row) => row.status === status).map((row) => row.id);

@@ -15,6 +15,7 @@ import { allWeek, api, createVenue, dateIn, signUp, type TestApp } from '../cata
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
 import { brokenRules, fakeVnpay, reportOf, sendIpn } from './payment-helpers';
+import { randomFrom } from './random';
 
 // Money races through HTTP on two servers. After each round the database is asked in SQL whether a
 // rule about the money is broken (`brokenRules`): the answers of the API alone could hide it.
@@ -65,15 +66,6 @@ async function clear() {
   await prisma.paymentEvent.deleteMany();
   await prisma.payment.deleteMany();
   await prisma.booking.deleteMany();
-}
-
-/** The same random numbers on every run. The order of the calls still depends on the machine. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
 }
 
 const TOMORROW = instantOf(dateIn(2), 1080);

@@ -15,6 +15,7 @@ import {
   type Verdict,
 } from './booking-model';
 import { brokenRules, fakeVnpay, type Outcome, reportOf, sendIpn } from './payment-helpers';
+import { randomFrom } from './random';
 
 // Random events happen to the app and to the model in booking-model.ts. After every single event
 // the answer, every booking and every payment must be the same in both, and after each sequence
@@ -29,15 +30,6 @@ const EVENTS = 80;
 const MONDAY = Date.parse('2027-01-04T00:00:00+07:00');
 /** The date in Vietnam, `day` days after that Monday. */
 const dateOf = (day: number) => new Date(MONDAY + day * DAY + 7 * HOUR).toISOString().slice(0, 10);
-
-/** The same random numbers on every run, so that a failure can be repeated. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
-}
 
 /**
  * Venue 0 has the usual evening, venue 1 is open around the clock. Its court was added on Tuesday

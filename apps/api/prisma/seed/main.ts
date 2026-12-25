@@ -8,7 +8,7 @@ import { checkTarget } from './safety';
 import { seedDemoData } from './seed';
 import { summarize } from './summary';
 
-// `pnpm db:seed`. See the README for the accounts and for seeding a deployed database.
+// `pnpm db:seed`. Accounts: README. Seeding a deployed database: docs/deploy.md.
 
 async function main() {
   // Variables that are already set win over the file

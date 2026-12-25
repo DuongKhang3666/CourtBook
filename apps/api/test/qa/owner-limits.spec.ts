@@ -97,17 +97,20 @@ async function figures(from: string, to = from) {
   return { revenue, bookingCount, occupancyRate };
 }
 
-/** An online booking with a paid deposit of 30.000. */
-async function paid(date: string, startMinute: number) {
+/** An online booking with a payment link for the deposit of 30.000, and what VNPay says about it. */
+async function booked(date: string, startMinute: number, vnpCode?: string) {
   const range = { courtId, date, startMinute, endMinute: startMinute + 60 };
   const { body: booking } = await book(app, await asCustomer(), range);
   const { body: link } = await api(app, (await asCustomer()).cookie).post(
     `bookings/${booking.id}/payments`,
   );
-  const report = reportOf({ txnRef: link.txnRef, amount: 30_000 });
-  expect((await sendIpn(app, report)).body.RspCode).toBe('00');
+  if (vnpCode) {
+    const report = reportOf({ txnRef: link.txnRef, amount: 30_000, vnpCode });
+    expect((await sendIpn(app, report)).body.RspCode).toBe('00');
+  }
   return booking.id as string;
 }
+const paid = (date: string, startMinute: number) => booked(date, startMinute, '00');
 
 describe('a blocked whole day', () => {
   it('ends at midnight, and the hours on both sides stay free', async () => {
@@ -252,4 +255,19 @@ describe('a court that is switched off while it has bookings', () => {
     // The block is still in the calendar, so that it can be removed
     expect((await calendar(TUESDAY)).bookings).toEqual(['01-05 12:00 BLOCK CONFIRMED']);
   });
+});
+
+it('counts no money that never arrived or goes back', async () => {
+  freezeTime(vietnam('2027-01-04T09:00:00'));
+  // A link that nobody used, a failed payment, one that VNPay suspects, and a normal one
+  for (const vnpCode of [undefined, '24', '07', '00']) {
+    const id = await booked(TUESDAY, 1080, vnpCode);
+    const { cookie } = await asCustomer();
+    await api(app, cookie).post(`bookings/${id}/cancel`).expect(200); // 33 hours before
+    expect(await figures(TUESDAY)).toEqual({ revenue: 0, bookingCount: 0, occupancyRate: 0 });
+  }
+  // The same link again, but now nobody cancels and the hold ends
+  await booked(TUESDAY, 1080);
+  jest.setSystemTime(vietnam('2027-01-04T09:10:00'));
+  expect(await figures(TUESDAY)).toEqual({ revenue: 0, bookingCount: 0, occupancyRate: 0 });
 });

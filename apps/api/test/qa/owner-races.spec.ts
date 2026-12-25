@@ -1,6 +1,6 @@
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import type { Prisma } from '../../src/generated/prisma/client';
+import type { Prisma, PrismaClient } from '../../src/generated/prisma/client';
 import { instantOf } from '../../src/modules/availability/vietnam-time';
 import { BookingStatusJob } from '../../src/modules/bookings/booking-status.job';
 import {
@@ -10,6 +10,8 @@ import {
   createCustomers,
   type Customer,
   freezeTime,
+  newClient,
+  untilWaiting,
 } from '../booking/helpers';
 import { allWeek, api, createVenue, dateIn, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
@@ -29,6 +31,8 @@ const ROUNDS = 20;
 let container: StartedPostgreSqlContainer;
 let servers: [TestApp, TestApp];
 let prisma: PrismaService;
+/** Holds locks, like a third server. */
+let other: PrismaClient;
 let owner: { id: string; cookie: string };
 let admins: { id: string; cookie: string }[];
 let courtId: string;
@@ -43,6 +47,7 @@ beforeAll(async () => {
   ];
   await Promise.all(servers.map((server) => server.listen(0)));
   prisma = servers[0].get(PrismaService);
+  other = newClient(url);
   owner = await signUp(servers[0], 'owner@example.test', 'OWNER');
   admins = [
     await signUp(servers[0], 'admin-1@example.test', 'ADMIN'),
@@ -65,6 +70,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  await other?.$disconnect();
   await Promise.all((servers ?? []).map((server) => server.close()));
   await container?.stop();
 });
@@ -280,6 +286,27 @@ it('is either cancelled or missed when the game starts at that moment', () =>
     expect(await stateOf(paid)).toBe(expected[answers]);
     return expected[answers]!;
   }));
+
+// The race above rarely meets this moment, so here the cancellation is held up on purpose
+it('does not turn a cancellation that has already begun into a no-show', async () => {
+  freezeTime(new Date(EVENING.getTime() - 1));
+  const cookie = await cookieFor(servers[0], owner.id);
+  const paid = await booking(EVENING);
+  const { answers } = await other.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM payments WHERE booking_id = ${paid.id}::uuid FOR UPDATE`;
+      const cancelled = cancel(0, paid.id, cookie)();
+      await untilWaiting(prisma); // it has decided on the refund and wants to write it down
+      jest.setSystemTime(EVENING);
+      const missed = noShow(1, paid.id, cookie)();
+      await untilWaiting(prisma, 2);
+      return { answers: [cancelled, missed] };
+    },
+    { timeout: 30_000 },
+  );
+  expect((await Promise.all(answers)).map(({ status }) => status)).toEqual([200, 409]);
+  expect(await stateOf(paid)).toBe('CANCELLED, REFUND_PENDING 30000');
+});
 
 it('remembers a no-show, whatever the job and late cancellations do', () =>
   repeat(async (number) => {

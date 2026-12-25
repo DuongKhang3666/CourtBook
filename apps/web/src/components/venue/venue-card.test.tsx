@@ -25,7 +25,8 @@ function slotLinks(sports: Sport[], slotSports: Sport[]) {
   return [...html.matchAll(/<a [^>]*aria-label[^>]*>.*?<\/a>/g)].map(([link]) => ({
     label: /aria-label="([^"]*)"/.exec(link)![1],
     className: /class="([^"]*)"/.exec(link)![1],
-    text: link.replace(/<[^>]+>/g, ' ').trim(),
+    // Nothing is put between elements: two words that touch are read as one
+    text: link.replace(/<[^>]+>/g, '').trim(),
   }));
 }
 

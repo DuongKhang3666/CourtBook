@@ -18,7 +18,8 @@ const variants = cva(
       },
       size: {
         default: 'min-h-11 px-4 py-2',
-        icon: 'size-11',
+        // Never squeezed below the 44px touch target by its row
+        icon: 'size-11 shrink-0',
       },
     },
     defaultVariants: {

@@ -3,12 +3,14 @@
 import {
   dateSchema,
   MAX_ADVANCE_DAYS,
+  MAX_BLOCK_ADVANCE_DAYS,
+  MAX_BOOKING_MINUTES,
+  MIN_BOOKING_MINUTES,
   SLOT_MINUTES,
   type CalendarResponse,
   type OwnerBooking,
 } from '@courtbook/shared';
 import { addDays, vietnamMoment } from '@/lib/format';
-import { instantOf } from '@/lib/booking/grid-slots';
 
 export type NewAt = { courtId: string; date: string; minute: number };
 
@@ -95,10 +97,28 @@ export function shownMinutes(
 
 export type OwnerCell =
   | { kind: 'booking'; booking: PlacedBooking }
-  /** Free and can be taken */
+  /** Free for a booking at the counter and for a block */
   | { kind: 'free' }
+  /** Has started: only for a booking at the counter that is still running */
+  | { kind: 'started' }
+  /** Too far ahead to be booked, not too far to plan repairs */
+  | { kind: 'block-only' }
   /** Free but not to be taken, and why */
   | { kind: 'past' | 'closed' | 'far' | 'off' };
+
+/**
+ * The first half hour mark of `date` that is still ahead: a block may start there, a booking at
+ * the counter may end there. 0 for a later day, never for an earlier one.
+ */
+export function firstMinuteAfter(date: string, now: number) {
+  const clock = vietnamMoment(new Date(now).toISOString());
+  if (date !== clock.date) return date > clock.date ? 0 : Infinity;
+  return (Math.floor(clock.minute / SLOT_MINUTES) + 1) * SLOT_MINUTES;
+}
+
+/** Customers and the counter can book this day. Blocks reach further (spec 4). */
+export const walkInAllowed = (date: string, today: string) =>
+  date <= addDays(today, MAX_ADVANCE_DAYS);
 
 export function cellAt({
   date,
@@ -119,19 +139,29 @@ export function cellAt({
   today: string;
   now: number;
 }): OwnerCell {
-  const booking = bookings.find(
-    (item) =>
-      item.courtId === court.id &&
-      item.date === date &&
-      item.startMinute <= minute &&
-      minute < item.endMinute,
-  );
+  const sameDay = bookings.filter((item) => item.courtId === court.id && item.date === date);
+  const booking = sameDay.find((item) => item.startMinute <= minute && minute < item.endMinute);
   if (booking) return { kind: 'booking', booking };
-  if (instantOf(date, minute) <= now) return { kind: 'past' };
+
+  const ahead = firstMinuteAfter(date, now);
+  const started = minute < ahead;
+  if (started) {
+    // Close to closing time the form moves the start back, to still make a full hour
+    const start = Math.min(minute, hours.closeMinute - MIN_BOOKING_MINUTES);
+    // The longest booking from here: 4 hours, to closing time or to the next booking
+    const end = Math.min(
+      minute + MAX_BOOKING_MINUTES,
+      hours.closeMinute,
+      ...sameDay.filter((item) => item.startMinute > minute).map((item) => item.startMinute),
+    );
+    const inTheWay = sameDay.some((item) => item.startMinute < minute && item.endMinute > start);
+    if (end < ahead || end - start < MIN_BOOKING_MINUTES || inTheWay) return { kind: 'past' };
+  }
   if (minute < hours.openMinute || minute >= hours.closeMinute) return { kind: 'closed' };
   if (!court.isActive || !venueActive) return { kind: 'off' };
-  if (date > addDays(today, MAX_ADVANCE_DAYS)) return { kind: 'far' };
-  return { kind: 'free' };
+  if (date > addDays(today, MAX_BLOCK_ADVANCE_DAYS)) return { kind: 'far' };
+  if (!walkInAllowed(date, today)) return { kind: 'block-only' };
+  return { kind: started ? 'started' : 'free' };
 }
 
 /** Before the game, and not while the customer is paying. A block is "unblocked" this way. */

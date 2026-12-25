@@ -7,6 +7,7 @@ import {
   ownerCourtSchema,
   ownerVenueListResponseSchema,
   ownerVenueSchema,
+  quoteResponseSchema,
   reportSummaryResponseSchema,
   type CreateBlockRequest,
   type CreateCourtRequest,
@@ -18,6 +19,7 @@ import {
   type ReportSummaryQuery,
   type UpdateCourtRequest,
   type UpdateVenueRequest,
+  type WalkInQuoteRequest,
 } from '@courtbook/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -150,6 +152,30 @@ export function useCalendar(venueId: string | undefined, from: string, to: strin
     // Customers book while the owner watches: the same pace as their grid
     refetchInterval: 60_000,
     refetchOnWindowFocus: 'always',
+  });
+}
+
+/** What a booking at the counter costs, also for a game that has started. */
+export function useWalkInQuote(courtId: string, range: WalkInQuoteRequest | null) {
+  return useQuery({
+    queryKey: [
+      'owner',
+      'walk-in-quote',
+      courtId,
+      range?.date,
+      range?.startMinute,
+      range?.endMinute,
+    ],
+    queryFn: ({ signal }) =>
+      api.request(`/owner/courts/${courtId}/walk-ins/quote`, {
+        method: 'POST',
+        body: range,
+        schema: quoteResponseSchema,
+        signal,
+      }),
+    enabled: range !== null,
+    // An old price must never be shown again
+    gcTime: 0,
   });
 }
 

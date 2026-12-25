@@ -50,6 +50,8 @@ export async function mockAvailability(
     blocks?: () => Block[];
     /** What the server thinks the time is, today. Without it: before opening. */
     clock?: string;
+    /** The day the server is in. Without it: the real one, which moves at midnight. */
+    today?: string;
   } = {},
 ) {
   await page.route('**/api/v1/venues/*/availability*', (route) => {
@@ -70,7 +72,7 @@ export async function mockAvailability(
       return { ...court, slots };
     });
     const serverTime =
-      date === todayInVietnam()
+      date === (options.today ?? todayInVietnam())
         ? instantOf(date, options.clock ?? '00:01')
         : new Date().toISOString();
     const { openMinute, closeMinute, id } = venue;

@@ -62,7 +62,7 @@ test('a newcomer finds a court, signs up on the way, pays, looks it up and cance
 }) => {
   await page.goto('/');
   await main(page).getByLabel('Môn').selectOption('Pickleball');
-  await main(page).getByLabel('Ngày').selectOption(date);
+  await main(page).getByLabel('Ngày', { exact: true }).selectOption(date);
   await tap(main(page).getByRole('button', { name: 'Tìm sân' }));
   await expect(heading(page)).toHaveText('Sân pickleball');
   await expectNoSidewaysScroll(page);

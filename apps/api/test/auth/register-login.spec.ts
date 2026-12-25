@@ -1,5 +1,6 @@
 import { authResponseSchema } from '@courtbook/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { UsersService } from '../../src/modules/users/users.service';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
 import {
@@ -13,6 +14,9 @@ import {
   type Container,
   type TestApp,
 } from './helpers';
+
+// The very object the app calls. `import * as` would give a copy, and a spy on it would see nothing.
+const argon2 = jest.requireActual<typeof import('@node-rs/argon2')>('@node-rs/argon2');
 
 let container: Container;
 let app: TestApp;
@@ -144,22 +148,51 @@ describe('login', () => {
     expect(setCookies(wrongPassword)).toEqual([]);
   });
 
-  it('takes about as long for an unknown email as for a wrong password', async () => {
-    const median = async (email: string) => {
-      const times: number[] = [];
-      for (let attempt = 0; attempt < 9; attempt++) {
-        const start = performance.now();
+  // Compares the work and not the time: a measured time depends on how busy the machine is
+  it('does the same slow work for an unknown email as for a wrong password', async () => {
+    const workOf = async (email: string) => {
+      const findCredentials = jest.spyOn(app.get(UsersService), 'findCredentials');
+      const hash = jest.spyOn(argon2, 'hash');
+      const realVerify = argon2.verify;
+      let finished = 0;
+      const verify = jest.spyOn(argon2, 'verify').mockImplementation(async (...args) => {
+        const result = await realVerify(...args);
+        finished++;
+        return result;
+      });
+
+      try {
         await post(app, 'login').send({ email, password: 'wrong' }).expect(401);
-        times.push(performance.now() - start);
+        return {
+          queries: findCredentials.mock.calls.length,
+          hashes: hash.mock.calls.length,
+          // The cost of a verification comes from the settings stored inside the hash
+          verified: verify.mock.calls.map(([stored, password]) => ({
+            settings: argon2.parseOptions(stored),
+            password,
+          })),
+          // The answer must also wait for the verification
+          finished,
+        };
+      } finally {
+        jest.restoreAllMocks();
       }
-      return times.sort((a, b) => a - b)[4]!;
     };
 
-    const ratio = (await median('nobody@example.test')) / (await median('user@example.test'));
+    const wrongPassword = await workOf('user@example.test');
 
-    // Wide enough for a busy CI machine. Skipping the hash gives a ratio far below 0.5.
-    expect(ratio).toBeGreaterThan(0.5);
-    expect(ratio).toBeLessThan(2);
+    expect(wrongPassword).toEqual({
+      queries: 1,
+      hashes: 0,
+      verified: [
+        {
+          settings: expect.objectContaining({ memoryCost: 19_456, timeCost: 2, parallelism: 1 }),
+          password: 'wrong',
+        },
+      ],
+      finished: 1,
+    });
+    expect(await workOf('nobody@example.test')).toEqual(wrongPassword);
   });
 
   it('accepts the same password typed with separate accent marks', async () => {

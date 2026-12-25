@@ -31,7 +31,7 @@ Không dùng dịch vụ "ping" để giữ API luôn thức: API thức thì jo
 ## 2. Tạo database trên Neon
 
 1. Vào <https://neon.com>, đăng ký bằng tài khoản GitHub.
-2. Tạo project: tên `courtbook`, Postgres **19** (giống máy bạn), region **AWS Asia Pacific (Singapore)**.
+2. Tạo project: tên `courtbook`, Postgres **19** (giống máy bạn; bản 18 cũng được, toàn bộ test API đã chạy qua trên 18), region **AWS Asia Pacific (Singapore)**.
 3. Nếu có mục chỉnh **compute** (sức mạnh máy database), đặt tối đa 0,25 CU để tiết kiệm giờ miễn phí.
 
 ## 3. Lấy hai chuỗi kết nối

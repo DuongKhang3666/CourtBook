@@ -10,7 +10,7 @@ import { useBooking } from '@/lib/booking/api';
 import { serverNow } from '@/lib/booking/grid-slots';
 import { venueHref } from '@/lib/booking/params';
 import { readSeenTotal } from '@/lib/booking/seen-total';
-import { displayStatus } from '@/lib/booking/status';
+import { displayStatus, cancelledText } from '@/lib/booking/status';
 import { formatDeadline, formatMoney, vietnamMoment } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
 import { BookingFacts, CancellationPolicy } from './booking-facts';
@@ -104,9 +104,10 @@ function LoadedBooking({ id, page }: { id: string; page: 'checkout' | 'detail' }
           </Link>
         </div>
       )}
-      {status === 'CANCELLED' && booking.cancelledAt && (
-        <p>
-          Đã hủy lúc {formatDeadline(booking.cancelledAt)}
+      {status === 'CANCELLED' && (
+        <p className="wrap-anywhere">
+          {cancelledText(booking)}
+          {booking.cancelledAt && ` lúc ${formatDeadline(booking.cancelledAt)}`}
           {booking.cancelReason && `. Lý do: ${booking.cancelReason}`}
         </p>
       )}

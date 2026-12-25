@@ -6,7 +6,7 @@ import { formatDate, formatMinute } from '@/lib/format';
 import { instantOf } from '@/lib/booking/grid-slots';
 import { cellAt, type CalendarState, type PlacedBooking } from '@/lib/owner/calendar';
 import { SPORT_BACKGROUNDS } from '@/lib/venues/sports';
-import { buildOwnerCells, type OwnerPlace } from './calendar-cells';
+import { buildOwnerCells, isOpen, type OwnerPlace } from './calendar-cells';
 
 type Court = { id: string; name: string; sport: Sport; isActive: boolean };
 
@@ -60,6 +60,7 @@ function preferredKey(places: OwnerPlace[][]) {
   const all = places.flat().filter((place) => place !== null);
   const place =
     all.find((item) => item.cell.kind === 'free') ??
+    all.find((item) => isOpen(item.cell)) ??
     all.find((item) => item.cell.kind === 'booking');
   return place && `${place.court.id}:${place.date}:${place.minute}`;
 }

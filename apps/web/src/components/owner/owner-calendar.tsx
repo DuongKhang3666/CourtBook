@@ -150,7 +150,7 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
   function pick({ court, date, minute, cell }: NonNullable<OwnerPlace>) {
     lastKey.current = `${court.id}:${date}:${minute}`;
     if (cell.kind === 'booking') open({ add: null, bookingId: cell.booking.id });
-    else if (cell.kind === 'free') {
+    else if (cell.kind === 'free' || cell.kind === 'started' || cell.kind === 'block-only') {
       open({ add: { courtId: court.id, date, minute }, bookingId: null });
     } else setHint(FREE_REASONS[cell.kind].long);
   }
@@ -190,6 +190,7 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
               calendar={data}
               at={state.add}
               today={today}
+              now={now}
               onCourtChange={(courtId) => go({ add: { ...state.add!, courtId } })}
               onDone={created}
               onCancel={close}
@@ -510,6 +511,10 @@ function Legend() {
     { label: 'Đã chơi', className: 'border-2 border-ink bg-court-cover' },
     { label: 'Đã khóa', className: 'border-2 border-ink bg-court-cover bg-hatch' },
     { label: 'Đang trả tiền', className: 'border-2 border-dashed border-ink bg-card' },
+    {
+      label: 'Đã bắt đầu, còn ghi đơn được',
+      className: 'border-2 border-court-badminton bg-ground',
+    },
     {
       label: 'Không nhận đơn (đã qua, đóng cửa)',
       className: 'border border-muted-foreground bg-ground',

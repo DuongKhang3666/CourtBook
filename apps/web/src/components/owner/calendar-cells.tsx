@@ -8,6 +8,7 @@ import type { GridCell } from '@/components/booking/slot-grid';
 import { STATUS_LABELS } from '@/lib/booking/status';
 import { formatDateFromToday, formatMinute, formatTimeRangeOfDay } from '@/lib/format';
 import type { OwnerCell, PlacedBooking } from '@/lib/owner/calendar';
+import { SPORT_BORDERS } from '@/lib/venues/sports';
 
 export const SOURCES: Record<BookingSource, { label: string; icon: LucideIcon }> = {
   ONLINE: { label: 'Online', icon: Globe },
@@ -19,8 +20,18 @@ export const FREE_REASONS = {
   past: { short: 'Đã qua', long: 'Giờ này đã qua.' },
   closed: { short: 'Không mở', long: 'Giờ này ngoài giờ mở cửa.' },
   off: { short: 'Đã tắt', long: 'Sân đã tắt hoặc cơ sở không hoạt động, không nhận thêm đơn.' },
-  far: { short: 'Chưa mở', long: 'Chỉ tạo được đơn và khóa giờ trong 14 ngày tới.' },
+  far: { short: 'Quá xa', long: 'Chỉ khóa giờ được trong 90 ngày tới.' },
 };
+
+/** Cells that can be taken, and what they are called */
+const OPEN = {
+  free: { spoken: 'còn trống', written: null },
+  started: { spoken: 'đã bắt đầu, còn ghi được đơn tại quầy', written: 'Đã bắt đầu' },
+  'block-only': { spoken: 'còn trống, chỉ khóa giờ được', written: 'Chỉ khóa giờ' },
+};
+
+export const isOpen = (cell: OwnerCell) =>
+  cell.kind === 'free' || cell.kind === 'started' || cell.kind === 'block-only';
 
 /** The status is written only when it says something the calendar does not */
 export const statusNote = (booking: PlacedBooking) =>
@@ -43,6 +54,21 @@ function bookingClassName(booking: PlacedBooking) {
   if (booking.status === 'NO_SHOW') return 'border-destructive bg-card text-ink';
   if (booking.status === 'COMPLETED') return 'border-ink bg-court-cover text-ink';
   return 'border-ink bg-card text-ink';
+}
+
+/** Over a whole run of a row, or at the top of a run of a column. */
+function runWords(words: string, along: 'row' | 'column', after: number) {
+  return (
+    <span
+      className={cn(
+        'pointer-events-none absolute left-0 z-10 flex items-center justify-center text-xs whitespace-nowrap',
+        along === 'row' ? 'inset-y-0' : 'inset-x-0 top-1',
+      )}
+      style={along === 'row' ? { width: `${(after + 1) * 100}%` } : undefined}
+    >
+      {words}
+    </span>
+  );
 }
 
 const idOf = (place: OwnerPlace) =>
@@ -168,26 +194,23 @@ export function buildOwnerCells({
           bookingClassName(booking),
           chosen && 'bg-ball',
         );
-      } else if (cell.kind === 'free') {
-        label += chosen ? 'đang chọn' : 'còn trống';
+      } else if (cell.kind === 'free' || cell.kind === 'started' || cell.kind === 'block-only') {
+        const { spoken, written } = OPEN[cell.kind];
+        label += chosen ? 'đang chọn' : spoken;
         className = chosen
           ? cn(SELECTED_CLASS, 'border-2')
-          : stateClassName('AVAILABLE', court.sport);
+          : cell.kind === 'started'
+            ? cn('border-2 bg-ground', SPORT_BORDERS[court.sport])
+            : stateClassName('AVAILABLE', court.sport);
+        // The words are written once over a run, where they fit
+        if (written && !chosen && before === 0 && (along === 'column' || after > 0)) {
+          content = runWords(written, along, after);
+        }
       } else {
         label += FREE_REASONS[cell.kind].short.toLowerCase();
         className = stateClassName('CLOSED', court.sport);
         if (before === 0 && (along === 'row' || cell.kind !== 'past')) {
-          content = (
-            <span
-              className={cn(
-                'pointer-events-none absolute left-0 flex items-center justify-center text-xs whitespace-nowrap',
-                along === 'row' ? 'inset-y-0' : 'inset-x-0 top-1',
-              )}
-              style={along === 'row' ? { width: `${(after + 1) * 100}%` } : undefined}
-            >
-              {FREE_REASONS[cell.kind].short}
-            </span>
-          );
+          content = runWords(FREE_REASONS[cell.kind].short, along, after);
         }
       }
 
@@ -196,7 +219,7 @@ export function buildOwnerCells({
         label,
         content,
         selected: chosen,
-        disabled: cell.kind !== 'free' && cell.kind !== 'booking',
+        disabled: !isOpen(cell) && cell.kind !== 'booking',
         className: cn(cellClassName, className),
         onActivate: () => onPick(place),
       };

@@ -3,6 +3,7 @@
 // Money to give back. The admin sends it at the bank or at VNPay, then records it here.
 import type { AdminRefund, AdminRefundListResponse } from '@courtbook/shared';
 import { cn } from 'cn';
+import { TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -32,6 +33,9 @@ const EMPTY_TEXT: Record<RefundTab, string> = {
   done: 'Chưa có khoản nào đã hoàn.',
   all: 'Chưa có khoản hoàn tiền nào.',
 };
+
+/** VNPay took the money but suspects fraud (spec 6.2). */
+const suspected = (refund: AdminRefund) => refund.responseCode === '07';
 
 export function AdminRefunds() {
   const { tab, page } = parseRefunds(useSearchParams());
@@ -132,6 +136,7 @@ export function AdminRefunds() {
             <p>
               Đơn {chosen.booking.code}, mã giao dịch VNPay {chosen.providerTxnNo ?? 'không có'}.
             </p>
+            {suspected(chosen) && <p>VNPay nghi ngờ giao dịch này (mã 07).</p>}
             <p>Không hoàn tác được: khách sẽ thấy khoản này là đã hoàn.</p>
           </>
         )}
@@ -225,6 +230,12 @@ function RefundRow({
   return (
     <tr>
       <td className={`${cell} wrap-anywhere`}>
+        {suspected(refund) && (
+          <p className="type-caption mb-1 inline-flex items-center gap-1 rounded-md border border-warning px-2 py-0.5 font-medium text-warning">
+            <TriangleAlert aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+            VNPay nghi ngờ giao dịch
+          </p>
+        )}
         <p className="font-semibold">{customer.fullName}</p>
         <a
           href={telHref(customer.phone)}
@@ -250,6 +261,7 @@ function RefundRow({
           {refund.status === 'REFUNDED' ? (
             <p className="type-caption font-medium">
               Đã hoàn{refund.refundedAt && ` lúc ${formatDeadline(refund.refundedAt)}`}
+              {refund.refundedBy && ` bởi ${refund.refundedBy}`}
             </p>
           ) : (
             <Button variant="outline" className="px-3" onClick={() => onSend(refund)}>

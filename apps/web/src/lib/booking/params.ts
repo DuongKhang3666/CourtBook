@@ -71,6 +71,18 @@ export function parseBookingSelection(
   return result;
 }
 
+/** The day and time chosen on the venue page that a way back from the login leads to. */
+export function pickedFromReturnPath(path: string | null | undefined) {
+  const query = /^\/venues\/[^/?]+\?(.*)$/.exec(path ?? '')?.[1];
+  const params = new URLSearchParams(query);
+  const date = params.get('date');
+  const startMinute = parseTime(params.get('start') ?? undefined);
+  const endMinute = parseTime(params.get('end') ?? undefined);
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  if (startMinute === undefined || endMinute === undefined || endMinute <= startMinute) return null;
+  return { date, startMinute, endMinute };
+}
+
 /** The way to write the URL that `parseBookingSelection` reads. */
 export function venueHref(slug: string, selection: Partial<BookingSelection> = {}) {
   const { date, courtId, startMinute, endMinute } = selection;

@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
 import { FormError } from '@/components/form/form-error';
 import { SubmitButton } from '@/components/form/submit-button';
+import { PickedTime } from './picked-time';
 import { TextField } from '@/components/form/text-field';
 import { authHref } from '@/lib/auth/return-path';
 import { useRegister } from '@/lib/auth/session';
@@ -50,6 +51,7 @@ export function RegisterForm() {
   return (
     // "post": if the form is ever sent before JavaScript runs, the password stays out of the URL
     <form method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
+      <PickedTime next={next} step="đăng ký" />
       <fieldset>
         <legend className="mb-1 font-medium">Bạn đăng ký với vai trò</legend>
         <div className="grid gap-2 sm:grid-cols-2">

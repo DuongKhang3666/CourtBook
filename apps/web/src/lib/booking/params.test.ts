@@ -1,4 +1,4 @@
-import { parseBookingSelection, venueHref } from './params';
+import { parseBookingSelection, venueHref, pickedFromReturnPath } from './params';
 
 const TODAY = '2026-12-24';
 const COURT = '3f2b8f0e-6c4a-4c1e-9d55-0a4f1f1f2b10';
@@ -112,4 +112,21 @@ describe('parseBookingSelection', () => {
     const params = { date: ['2026-12-25', '2026-12-26'] };
     expect(parseBookingSelection(params, TODAY, VENUE).selection).toEqual({ date: '2026-12-25' });
   });
+});
+
+it.each([
+  ['/venues/san-a?date=2026-12-28&court=c&start=18:00&end=19:30', '2026-12-28', 1080, 1170],
+])('reads the chosen time from the way back: %s', (path, date, startMinute, endMinute) => {
+  expect(pickedFromReturnPath(path)).toEqual({ date, startMinute, endMinute });
+});
+
+it.each([
+  null,
+  '/me/bookings',
+  '/venues/san-a',
+  '/venues/san-a?date=2026-12-28',
+  '/venues/san-a?date=soon&start=18:00&end=19:00',
+  '/venues/san-a?date=2026-12-28&start=19:00&end=18:00',
+])('names no time when the way back has none: %s', (path) => {
+  expect(pickedFromReturnPath(path)).toBeNull();
 });

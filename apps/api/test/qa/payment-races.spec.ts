@@ -15,6 +15,7 @@ import { allWeek, api, createVenue, dateIn, signUp, type TestApp } from '../cata
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
 import { brokenRules, fakeVnpay, reportOf, sendIpn } from './payment-helpers';
+import { randomFrom } from './random';
 
 // Money races through HTTP on two servers. After each round the database is asked in SQL whether a
 // rule about the money is broken (`brokenRules`): the answers of the API alone could hide it.
@@ -67,15 +68,6 @@ async function clear() {
   await prisma.booking.deleteMany();
 }
 
-/** The same random numbers on every run. The order of the calls still depends on the machine. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
-}
-
 const TOMORROW = instantOf(dateIn(2), 1080);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let sequence = 0;
@@ -119,6 +111,13 @@ const pay = (payment: { txnRef: string; amount: number }, server: number) =>
     expect(status).toBe(200);
     return body.RspCode as string;
   });
+
+/** VNPay reports a failure (24), or that it was paid but looks like fraud (07, or 00 with 07). */
+const reportAs = (vnpCode: '24' | '07' | '00', txnRef: string, server: number) =>
+  sendIpn(
+    servers[server % 2]!,
+    reportOf({ txnRef, amount: 30_000, vnpCode, vnpStatus: '07' }),
+  ).then(({ body }) => body.RspCode as string);
 
 const cancel = (booking: { id: string }, server: number, customer = customers[0]!) =>
   api(servers[server % 2]!, customer.cookie)
@@ -259,6 +258,44 @@ describe('money for an hour that several people want', () => {
     }));
 });
 
+describe('VNPay contradicts itself at the same moment', () => {
+  it('counts the money, whether the failure comes before or after it', () =>
+    repeat(async (number) => {
+      const booking = await unpaid();
+      const { txnRef } = booking.payments[0]!;
+      const { first, second } = headStart(number);
+      const [failures, successes] = await Promise.all([
+        first().then(() => Promise.all([0, 1].map((server) => reportAs('24', txnRef, server)))),
+        second().then(() =>
+          Promise.all([0, 1, 0].map((server) => pay(booking.payments[0]!, server))),
+        ),
+      ]);
+      // One of the three successes is processed, whatever the failures did before
+      expect(successes.sort()).toEqual(['00', '02', '02']);
+      expect(['00,02', '02,02']).toContain(failures.sort().join());
+      expect(await stateOf(booking)).toBe('CONFIRMED, SUCCESS 0');
+      return failures.includes('00') ? 'failed first' : 'paid first';
+    }));
+
+  it('believes the first of "paid" and "paid, but suspected" after a failure', () =>
+    repeat(async (number) => {
+      const booking = await unpaid();
+      const { txnRef } = booking.payments[0]!;
+      expect(await reportAs('24', txnRef, 0)).toBe('00');
+      const { first, second } = headStart(number);
+      const [suspected, paid] = await Promise.all([
+        first().then(() => reportAs(number % 2 ? '07' : '00', txnRef, 0)),
+        second().then(() => pay(booking.payments[0]!, 1)),
+      ]);
+      expect([suspected, paid].sort()).toEqual(['00', '02']);
+      const state = await stateOf(booking);
+      expect(state).toBe(
+        paid === '00' ? 'CONFIRMED, SUCCESS 0' : 'PENDING_PAYMENT, REFUND_PENDING 30000',
+      );
+      return state;
+    }));
+});
+
 it('lets a customer start no second payment once the first one is saved', () =>
   repeat(async (number) => {
     const booking = await unpaid();
@@ -315,6 +352,12 @@ it('keeps every deposit accounted for when all of this happens together', async 
     const calls: (() => Promise<unknown>)[] = [];
     for (const { booking, customer } of bookings) {
       for (const payment of booking.payments) {
+        if (random(3) === 0) {
+          calls.push(async () => {
+            const code = await reportAs('24', payment.txnRef, random(2));
+            if (!['00', '02'].includes(code)) problems.push(`failure answered ${code}`);
+          });
+        }
         if (random(5) === 0) continue; // the customer gave up
         paid.add(payment.txnRef);
         // VNPay may repeat itself, also to the other server

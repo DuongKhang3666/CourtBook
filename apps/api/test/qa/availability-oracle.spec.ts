@@ -9,6 +9,7 @@ import { dayTypeOf, priceRange } from '../../src/modules/pricing/price';
 import { VenuesService } from '../../src/modules/venues/venues.service';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
+import { randomFrom } from './random';
 
 // Compares the availability code with a second implementation that shares nothing with it:
 // PostgreSQL does the time zone, the weekday, the ranges and the prices.
@@ -88,15 +89,6 @@ const cellsOf = (date: string, now: Date, sport?: Sport) => prisma.$queryRaw<Cel
 
 const addDays = (date: string, days: number) =>
   new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
-
-/** The same random numbers on every run, so that a failure can be repeated. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
-}
 
 async function compare(date: string, now: Date) {
   const where = `date ${date}, now ${now.toISOString()}`;

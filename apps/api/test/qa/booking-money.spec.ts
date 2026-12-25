@@ -5,6 +5,7 @@ import { book, createCustomers, type Range } from '../booking/helpers';
 import { allWeek, api, createVenue, dateIn, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
+import { randomFrom } from './random';
 
 // The money of section 4, calculated a second time in a different way: in minutes instead of slots
 // and with BigInt instead of numbers. Nothing here is imported from the pricing or booking code.
@@ -15,13 +16,14 @@ let container: StartedPostgreSqlContainer;
 let app: TestApp;
 let prisma: PrismaService;
 let ownerId: string;
+let ownerCookie: string;
 
 beforeAll(async () => {
   container = await startPostgres();
   app = await createTestApp(container.getConnectionUri());
   await app.listen(0);
   prisma = app.get(PrismaService);
-  ownerId = (await signUp(app, 'owner@example.test', 'OWNER')).id;
+  ({ id: ownerId, cookie: ownerCookie } = await signUp(app, 'owner@example.test', 'OWNER'));
 }, 180_000);
 
 afterAll(async () => {
@@ -110,6 +112,21 @@ async function amountsEverywhere(range: Range, venueId: string) {
     quotedSlots: quote.slots,
   };
 }
+
+/** The same hours at the counter: nothing is paid in advance. Leaves them free again. */
+async function amountsAtCounter({ courtId, ...range }: Range) {
+  const owner = api(app, ownerCookie);
+  const path = `owner/courts/${courtId}/walk-ins`;
+  const quote = (await owner.post(`${path}/quote`).send(range).expect(200)).body as QuoteResponse;
+  const walkIn = { ...range, customerName: 'Anh Tư' };
+  const booked = (await owner.post(path).send(walkIn).expect(201)).body;
+  await owner.post(`bookings/${booked.id}/cancel`).expect(200);
+  return { quote: amountsOf(quote), booked: amountsOf(booked), slots: quote.slots };
+}
+const atCounter = ({ totalAmount }: Money, slots: QuoteResponse['slots']) => {
+  const money = { totalAmount, depositAmount: 0, payAtVenueAmount: totalAmount };
+  return { quote: money, booked: money, slots };
+};
 
 const inAllPlaces = (money: Money) => ({
   quote: money,
@@ -207,18 +224,12 @@ it.each<[string, [until: number, price: number][], [number, number], Money]>([
   });
   const range = { courtId: venue.courts[0]!.id, date: dateIn(1), startMinute, endMinute };
 
-  expect((await amountsEverywhere(range, venue.id)).places).toEqual(inAllPlaces(money));
+  const counter = await amountsAtCounter(range);
+  const { places, quotedSlots } = await amountsEverywhere(range, venue.id);
+  expect(places).toEqual(inAllPlaces(money));
+  expect(counter).toEqual(atCounter(money, quotedSlots));
   expect(moneyOf(rules, range)?.money).toEqual(money);
 });
-
-/** The same random numbers on every run, so that a failure can be repeated. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * below);
-  };
-}
 
 it('charges 300 random bookings the same in the quote, the grid and the database', async () => {
   const random = randomFrom(20_261_225);
@@ -277,9 +288,19 @@ it('charges 300 random bookings the same in the quote, the grid and the database
         const [customer] = await createCustomers(app, 1);
         const booked = await book(app, customer!, range);
         expect({ where, code: booked.body.code }).toEqual({ where, code: 'PRICE_NOT_SET' });
+        const { courtId, ...hours } = range;
+        const counter = await api(app, ownerCookie)
+          .post(`owner/courts/${courtId}/walk-ins/quote`)
+          .send(hours);
+        expect({ where, code: counter.body.code }).toEqual({ where, code: 'PRICE_NOT_SET' });
         continue;
       }
+      const counter = await amountsAtCounter(range);
       const { places, cells, quotedSlots } = await amountsEverywhere(range, venue.id);
+      expect({ where, counter }).toEqual({
+        where,
+        counter: atCounter(expected.money, quotedSlots),
+      });
       expect({ where, places }).toEqual({ where, places: inAllPlaces(expected.money) });
       expect({ where, cells }).toEqual({ where, cells: quotedSlots });
       expect(cells.reduce((sum, { price }) => sum + price!, 0)).toBe(expected.money.totalAmount);

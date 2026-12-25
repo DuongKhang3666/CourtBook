@@ -2,11 +2,12 @@ import type { VenueListResponse } from '@courtbook/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { connection } from 'next/server';
-import { Suspense } from 'react';
+import { cache, Suspense } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { ServerErrorState } from '@/components/server-error-state';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { DateSelect } from '@/components/venue/date-select';
 import { DistrictField } from '@/components/venue/district-field';
 import { SearchForm } from '@/components/venue/search-form';
 import { VenueGrid, VenueGridSkeleton } from '@/components/venue/venue-grid';
@@ -37,9 +38,14 @@ export default async function HomePage() {
         <h1 className="type-page-title">Tìm sân còn trống</h1>
         <SearchForm
           today={today}
-          filters={{ date: today }}
+          filters={{}}
           districtId="search-district"
           districtField={<DistrictField id="search-district" />}
+          dateField={
+            <Suspense fallback={<DateSelect today={today} selected={today} />}>
+              <HomeDateSelect today={today} />
+            </Suspense>
+          }
         />
       </div>
       <Suspense
@@ -57,18 +63,32 @@ export default async function HomePage() {
   );
 }
 
+/** Asked once per request, for the list and for the date box. */
+const venuesOn = cache((date: string) => load(getVenues({ date, limit: HOME_LIMIT })));
+
+/** The day the home page shows: tomorrow once nothing is free today. */
+async function shownDay(today: string) {
+  const { data } = await venuesOn(today);
+  return data?.total === 0 ? addDays(today, 1) : today;
+}
+
+async function HomeDateSelect({ today }: { today: string }) {
+  const date = await shownDay(today);
+  // A new box when the day changes: a select keeps its first default otherwise
+  return <DateSelect key={date} today={today} selected={date} />;
+}
+
 /**
  * The API filters by day, not by hour, and gives the earliest free times. So the heading says
  * "today", never "tonight". When nothing is left today, tomorrow is shown instead.
  */
 async function FreeVenues({ today }: { today: string }) {
-  const todayList = await load(getVenues({ date: today, limit: HOME_LIMIT }));
-  if (todayList.data?.total !== 0) {
-    return <DayVenues day="hôm nay" date={today} result={todayList} />;
+  const tomorrow = await shownDay(today);
+  if (tomorrow === today) {
+    return <DayVenues day="hôm nay" date={today} result={await venuesOn(today)} />;
   }
 
-  const tomorrow = addDays(today, 1);
-  const tomorrowList = await load(getVenues({ date: tomorrow, limit: HOME_LIMIT }));
+  const tomorrowList = await venuesOn(tomorrow);
   return (
     <DayVenues
       day="ngày mai"

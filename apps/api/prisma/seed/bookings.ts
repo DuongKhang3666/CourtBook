@@ -2,7 +2,12 @@ import type { Booking, Payment } from '../../src/generated/prisma/client';
 import { BookingDraft } from './booking-draft';
 import { CUSTOMERS, type DemoUser, REGULAR_NAMES, WALK_IN_NAMES } from './demo-data';
 import { demoId } from './ids';
-import { PAST_OUTCOMES, playOutcome, UPCOMING_OUTCOMES } from './online-outcomes';
+import {
+  FIRST_UPCOMING_OUTCOME,
+  PAST_OUTCOMES,
+  playOutcome,
+  UPCOMING_OUTCOMES,
+} from './online-outcomes';
 import { createRandom, type Random } from './random';
 import { priceOf } from './rules';
 import { buildSchedule, type TakenSlot } from './schedule';
@@ -45,9 +50,10 @@ export function buildBookings(now: Date): DemoBookings {
       payRightNow(draft, CUSTOMERS[counts.held === 0 ? 3 : 4], now, counts.held === 1);
       counts.held++;
     } else if (customer) {
-      const outcome = isPast
-        ? PAST_OUTCOMES[counts.past++ % PAST_OUTCOMES.length]!
-        : UPCOMING_OUTCOMES[counts.upcoming++ % UPCOMING_OUTCOMES.length]!;
+      const outcomes = isPast ? PAST_OUTCOMES : UPCOMING_OUTCOMES;
+      const count = isPast ? counts.past++ : counts.upcoming++;
+      const isFirstUpcoming = !isPast && count === 0;
+      const outcome = isFirstUpcoming ? FIRST_UPCOMING_OUTCOME : outcomes[count % outcomes.length]!;
       playOutcome(outcome, draft, customer, random, today);
       if (random.chance(0.15)) booking.note = random.pick(CUSTOMER_NOTES);
     } else {

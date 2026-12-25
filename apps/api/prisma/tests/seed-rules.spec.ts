@@ -168,6 +168,16 @@ describe('bookings, with every fifth day of a year as "today"', () => {
         );
         check((payment.status === 'REFUNDED') === (payment.refundedAt !== null), 'refund time');
         check(payment.refundedById === (payment.refundedAt ? ADMIN.id : null), 'who refunded');
+        const { responseCode, transactionStatus } = payment;
+        const codes = `${responseCode} ${transactionStatus}`;
+        const isSuspected = codes === '00 07';
+        if (payment.paidAt) check(codes === '00 00' || isSuspected, 'codes of a payment');
+        else if (payment.status === 'PENDING') check(codes === 'null null', 'no codes yet');
+        else check(['24 02', '51 02'].includes(codes), 'codes of a failure');
+        if (isSuspected) {
+          check(payment.status === 'REFUND_PENDING' && status === 'EXPIRED', 'suspected');
+          check(payment.refundAmount === payment.amount, 'suspected money goes back in full');
+        }
         if (payment.refundedAt) check(payment.refundedAt > payment.paidAt!, 'refund order');
         check(payment.refundAmount > 0 === payment.status.startsWith('REFUND'), 'refund amount');
       }
@@ -273,6 +283,9 @@ describe('bookings, with every fifth day of a year as "today"', () => {
       payments.map((payment) => payment.status),
       ...['PENDING', 'SUCCESS', 'FAILED', 'REFUND_PENDING', 'REFUNDED'],
     );
+    if (payments.filter((payment) => payment.transactionStatus === '07').length !== 1) {
+      problems.push(`${now.toISOString()} needs exactly one suspected payment`);
+    }
     if (new Set(bookings.map((b) => b.code)).size !== bookings.length) {
       problems.push(`${now.toISOString()} repeats a booking code`);
     }

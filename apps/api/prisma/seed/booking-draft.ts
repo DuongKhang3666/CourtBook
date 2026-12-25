@@ -51,6 +51,7 @@ export class BookingDraft {
       status: 'PENDING',
       providerTxnNo: null,
       responseCode: null,
+      transactionStatus: null,
       refundAmount: 0,
       paidAt: null,
       refundedAt: null,
@@ -67,6 +68,7 @@ export class BookingDraft {
     return Object.assign(this.openPayment(createdAt), {
       status: 'SUCCESS',
       responseCode: '00',
+      transactionStatus: '00',
       providerTxnNo: `14${this.random.between(100_000, 999_999)}`,
       paidAt: new Date(paidAt),
       updatedAt: new Date(paidAt),
@@ -78,8 +80,17 @@ export class BookingDraft {
       status: 'FAILED',
       // Codes of VNPay: cancelled by the customer, or not enough money
       responseCode: this.random.pick(['24', '51']),
+      transactionStatus: '02',
       updatedAt: new Date(createdAt + MINUTE_MS),
     } satisfies Partial<Payment>);
+  }
+
+  /** VNPay takes the money but suspects fraud, so the booking is not confirmed. */
+  payUnderSuspicion(createdAt: number) {
+    const paidAt = createdAt + MINUTE_MS;
+    const payment = this.pay(createdAt, paidAt);
+    payment.transactionStatus = '07';
+    this.refund(payment, 100, paidAt);
   }
 
   refund(payment: Payment, percent: number, requestedAt: number) {

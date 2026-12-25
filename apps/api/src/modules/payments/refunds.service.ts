@@ -40,6 +40,9 @@ function toAdminRefund({ id, booking, ...payment }: RefundRow): AdminRefund {
     paidAt: payment.paidAt?.toISOString() ?? null,
     refundedAt: payment.refundedAt?.toISOString() ?? null,
     refundedBy: payment.refundedBy?.fullName ?? null,
+    isSuspected:
+      payment.responseCode === '07' ||
+      (payment.responseCode === '00' && payment.transactionStatus === '07'),
     booking: {
       ...bookingFields,
       startAt: booking.startAt.toISOString(),

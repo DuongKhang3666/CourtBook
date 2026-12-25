@@ -174,7 +174,7 @@ Kiểm tra bằng `SELECT` rồi mới `INSERT` thì hai request có thể cùng
 
 ### Báo cáo của chủ nhiều sân
 
-Đếm từng ô 30 phút cho mỗi sân, mỗi ngày tạo ra quá nhiều dòng. [report-queries.ts](apps/api/src/modules/reports/report-queries.ts) tính sức chứa bằng phép nhân (số ngày × ô trong giờ mở cửa), rồi chỉ cộng trừ phần do đơn và giờ khóa làm lệch. Báo cáo một năm của chủ 100 sân giảm từ khoảng 3 giây còn 0,4 giây (đo ở máy cá nhân bằng Testcontainers).
+Đếm từng ô 30 phút cho mỗi sân, mỗi ngày tạo ra quá nhiều dòng. [report-queries.ts](apps/api/src/modules/reports/report-queries.ts) tính sức chứa bằng phép nhân (số ngày × ô trong giờ mở cửa), rồi chỉ cộng trừ phần do đơn và giờ khóa làm lệch. Báo cáo một năm của chủ 100 sân giảm từ khoảng 3 giây còn dưới 1 giây (đo ở máy cá nhân bằng Testcontainers).
 
 ### Đúng cả khi cron không chạy
 

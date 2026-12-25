@@ -25,13 +25,15 @@ Mật khẩu của khách và chủ sân mẫu vẫn công khai ở bản deploy
 
 ## Cổng
 
-| Cổng | Dịch vụ       | Đổi bằng                                                          |
-| ---- | ------------- | ----------------------------------------------------------------- |
-| 3000 | Web (Next.js) | `pnpm --filter @courtbook/web dev -p <cổng>`, sửa cả `WEB_ORIGIN` |
-| 4000 | API (NestJS)  | `PORT` và `API_URL` trong `.env`                                  |
-| 5433 | PostgreSQL    | `POSTGRES_PORT` và `DATABASE_URL` trong `.env`                    |
+| Cổng | Dịch vụ       | Đổi bằng                                                                              |
+| ---- | ------------- | ------------------------------------------------------------------------------------- |
+| 3000 | Web (Next.js) | `pnpm --filter @courtbook/web dev -p <cổng>`, sửa cả `WEB_ORIGIN` và `VNP_RETURN_URL` |
+| 4000 | API (NestJS)  | `PORT` và `API_URL` trong `.env`                                                      |
+| 5433 | PostgreSQL    | `POSTGRES_PORT` và `DATABASE_URL` trong `.env`                                        |
 
 PostgreSQL dùng 5433 để tránh đụng bản cài sẵn ở cổng 5432.
+
+Tên project trong `docker-compose.yml` cố định là `courtbook`, nên hai bản clone trên cùng máy dùng chung một database. `docker compose down -v` ở bản này cũng xóa dữ liệu của bản kia.
 
 ## Lệnh thường dùng
 

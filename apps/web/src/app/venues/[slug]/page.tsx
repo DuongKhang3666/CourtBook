@@ -1,5 +1,6 @@
 import { ChevronLeft } from 'lucide-react';
 import type { Metadata } from 'next';
+import { cn } from 'cn';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { BookingPanel } from '@/components/booking/booking-panel';
@@ -61,43 +62,31 @@ export default async function VenuePage({ params, searchParams }: Props) {
   const sports = [...new Set(venue.courts.map((court) => court.sport))].sort();
 
   return (
-    <div className="flex flex-col gap-6 md:gap-8">
+    <div className="flex flex-col gap-4 md:gap-8">
       <div className="flex flex-col gap-2">
         <BackToList />
         <h1 className="type-page-title wrap-anywhere">{venue.name}</h1>
         <SportTags sports={sports} />
       </div>
 
-      {/* The photo stays small on wide screens, so that the dates are close to the top */}
-      <div className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:items-start md:gap-6 lg:grid-cols-[26rem_minmax(0,1fr)]">
+      {/* The photo stays small, so that the hours are close to the top: a thumbnail beside the
+          address on a phone, where the other photos come after the hours */}
+      <div className="grid grid-cols-[6rem_minmax(0,1fr)] items-start gap-3 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] md:gap-6 lg:grid-cols-[26rem_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-2">
           <VenueImage
             src={cover}
             alt={cover ? `Ảnh của ${venue.name}` : 'Cơ sở chưa có ảnh'}
             eager
-            sizes="(min-width: 1024px) 416px, (min-width: 768px) 45vw, 100vw"
+            sizes="(min-width: 1024px) 416px, (min-width: 768px) 45vw, 96px"
             className="rounded-lg"
           />
-          {photos.length > 0 && (
-            <ul className="grid grid-cols-4 gap-2">
-              {photos.map((src, index) => (
-                <li key={`${index}-${src}`}>
-                  <VenueImage
-                    src={src}
-                    alt={`Ảnh ${index + 2} của ${venue.name}`}
-                    sizes="(min-width: 1024px) 100px, 25vw"
-                    className="rounded-md"
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
+          <Photos photos={photos} name={venue.name} className="hidden md:grid" />
         </div>
         <VenueInfo venue={venue} />
       </div>
 
       <section aria-labelledby="booking" className="flex flex-col gap-4">
-        <h2 id="booking" className="type-section-title">
+        <h2 id="booking" className="type-section-title max-md:sr-only">
           Chọn ngày và giờ
         </h2>
         {venue.courts.length === 0 ? (
@@ -115,6 +104,8 @@ export default async function VenuePage({ params, searchParams }: Props) {
         )}
       </section>
 
+      <Photos photos={photos} name={venue.name} className="grid md:hidden" />
+
       {venue.description && (
         <section aria-labelledby="about" className="flex flex-col gap-2">
           <h2 id="about" className="type-section-title">
@@ -124,6 +115,33 @@ export default async function VenuePage({ params, searchParams }: Props) {
         </section>
       )}
     </div>
+  );
+}
+
+/** The photos after the cover. Drawn in two places, of which a screen shows one. */
+function Photos({
+  photos,
+  name,
+  className,
+}: {
+  photos: string[];
+  name: string;
+  className: string;
+}) {
+  if (photos.length === 0) return null;
+  return (
+    <ul className={cn('grid-cols-4 gap-2', className)}>
+      {photos.map((src, index) => (
+        <li key={`${index}-${src}`}>
+          <VenueImage
+            src={src}
+            alt={`Ảnh ${index + 2} của ${name}`}
+            sizes="(min-width: 1024px) 100px, 25vw"
+            className="rounded-md"
+          />
+        </li>
+      ))}
+    </ul>
   );
 }
 

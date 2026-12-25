@@ -282,6 +282,20 @@ describe('around the start of the game', () => {
   });
 });
 
+it('sees that the court was switched off while the owner waited for it', async () => {
+  const { answers } = await withLockedCourt(other, courtId, async (tx) => {
+    const waiting = [walkIn(app), block(secondApp, 1140, 1200)].map((request) =>
+      request.then((response) => response),
+    );
+    await untilWaiting(prisma, 2);
+    await tx.court.update({ where: { id: courtId }, data: { isActive: false } });
+    return { answers: waiting };
+  });
+  const codes = (await Promise.all(answers)).map(({ body }) => body.code);
+  await prisma.court.update({ where: { id: courtId }, data: { isActive: true } });
+  expect(codes).toEqual(['COURT_UNAVAILABLE', 'COURT_UNAVAILABLE']);
+});
+
 it('keeps a no-show when the job completes the same booking at the same time', async () => {
   freezeTime(end);
   const cookie = await cookieFor(app, owner.id);

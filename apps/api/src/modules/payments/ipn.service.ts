@@ -18,7 +18,8 @@ import {
   lockCourt,
   lockPayment,
 } from '../bookings/booking-transaction';
-import { isPaid, isPaidButSuspected, readVnpayQuery, vnpayConfigOf } from './vnpay';
+import { hashSecretOf, isPaid, isPaidButSuspected, payloadOf } from './vnpay';
+import { hasValidSignature } from './vnpay-signature';
 
 type RspCode = VnpayIpnResponse['RspCode'];
 
@@ -61,6 +62,7 @@ export class IpnService {
       code = await this.process(rawQuery, call);
     } catch (error) {
       // The transaction was rolled back. 99 makes VNPay call again in 5 minutes.
+      this.logger.error(`Could not process the IPN for ${txnRefOf(call)}`);
       this.logger.error(error);
     }
     await this.saveEvent(call, code);
@@ -68,7 +70,9 @@ export class IpnService {
   }
 
   private async process(rawQuery: string, call: Call): Promise<RspCode> {
-    Object.assign(call, readVnpayQuery(rawQuery, vnpayConfigOf(this.env).hashSecret));
+    const params = new URLSearchParams(rawQuery);
+    call.payload = payloadOf(params); // first, so that it is saved whatever fails after this
+    call.isSigned = hasValidSignature(params, hashSecretOf(this.env));
     if (!call.isSigned) return '97';
     // Our own payment links are signed with the same secret. They stop here: no response code.
     const callback = vnpayCallbackSchema.safeParse(call.payload);
@@ -165,7 +169,8 @@ export class IpnService {
   }
 
   /** Outside the transaction above, so that a call is also on record when that was rolled back. */
-  private async saveEvent({ payload, isSigned, paymentId }: Call, resultCode: RspCode) {
+  private async saveEvent(call: Call, resultCode: RspCode) {
+    const { payload, isSigned, paymentId } = call;
     try {
       const now = new Date();
       // Unsigned calls are counted apart, so that they cannot use up the room of real ones
@@ -194,10 +199,18 @@ export class IpnService {
       this.logger.log(`Answered ${resultCode} for ${paymentId ?? 'an unknown payment'}`);
     } catch (error) {
       // The payment itself is already settled, so this must not change the answer
+      this.logger.error(`Could not save the IPN for ${txnRefOf(call)}, answered ${resultCode}`);
       this.logger.error(error);
     }
   }
 }
+
+/**
+ * For the log, to find the payment when the database is down. Anybody can send this text, so only
+ * letters and digits are kept, and not too many: a line break could fake another line of the log.
+ */
+const txnRefOf = ({ payload }: Call) =>
+  payload.vnp_TxnRef?.replace(/[^A-Za-z0-9]/g, '').slice(0, 40) || 'an unknown payment';
 
 /** PostgreSQL cannot store the character NUL (%00) in jsonb. */
 const withoutNul = (payload: Record<string, string>) =>

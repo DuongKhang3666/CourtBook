@@ -3,7 +3,7 @@ import { HttpStatus, Logger } from '@nestjs/common';
 import type { Env } from '../../common/config/env';
 import { AppException } from '../../common/errors/app.exception';
 import { vietnamTimestampOf } from '../availability/vietnam-time';
-import { hasValidSignature, signatureOf } from './vnpay-signature';
+import { signatureOf } from './vnpay-signature';
 
 const logger = new Logger('VNPay');
 
@@ -14,17 +14,11 @@ export type VnpayConfig = {
   returnUrl: string;
 };
 
-/** The app also runs without a VNPay account. Only paying answers 503 then. */
+/** For new payment links. The app also runs without a VNPay account, only paying answers 503. */
 export function vnpayConfigOf(env: Env): VnpayConfig {
   const { VNP_TMN_CODE, VNP_HASH_SECRET, VNP_PAY_URL, VNP_RETURN_URL } = env;
   if (!VNP_TMN_CODE || !VNP_HASH_SECRET || !VNP_PAY_URL || !VNP_RETURN_URL) {
-    const names = ['VNP_TMN_CODE', 'VNP_HASH_SECRET', 'VNP_PAY_URL', 'VNP_RETURN_URL'] as const;
-    logger.error(`Not configured, missing: ${names.filter((name) => !env[name]).join(', ')}`);
-    throw new AppException(
-      'INTERNAL_ERROR',
-      'Thanh toán online đang tạm ngưng. Vui lòng thử lại sau.',
-      HttpStatus.SERVICE_UNAVAILABLE,
-    );
+    throw notConfigured(env);
   }
   return {
     tmnCode: VNP_TMN_CODE,
@@ -32,6 +26,22 @@ export function vnpayConfigOf(env: Env): VnpayConfig {
     payUrl: VNP_PAY_URL,
     returnUrl: VNP_RETURN_URL,
   };
+}
+
+/** Checking what VNPay sends needs only the secret. A missing URL must not stop an IPN. */
+export function hashSecretOf(env: Env): string {
+  if (!env.VNP_HASH_SECRET) throw notConfigured(env);
+  return env.VNP_HASH_SECRET;
+}
+
+function notConfigured(env: Env): AppException {
+  const names = ['VNP_TMN_CODE', 'VNP_HASH_SECRET', 'VNP_PAY_URL', 'VNP_RETURN_URL'] as const;
+  logger.error(`Not configured, missing: ${names.filter((name) => !env[name]).join(', ')}`);
+  return new AppException(
+    'INTERNAL_ERROR',
+    'Thanh toán online đang tạm ngưng. Vui lòng thử lại sau.',
+    HttpStatus.SERVICE_UNAVAILABLE,
+  );
 }
 
 type PaymentRequest = {
@@ -84,18 +94,11 @@ export const isPaidButSuspected = (callback: VnpayCallback) => callback.vnp_Resp
 export const isPaid = (callback: VnpayCallback) =>
   callback.vnp_ResponseCode === '00' && callback.vnp_TransactionStatus === '00';
 
-export type VnpayQuery = {
-  /** Every `vnp_` parameter as it arrived. Not checked: only trust it when `isSigned`. */
-  payload: Record<string, string>;
-  isSigned: boolean;
-};
-
-/** Reads the query that VNPay adds to the IPN and to the return URL. */
-export function readVnpayQuery(rawQuery: string, hashSecret: string): VnpayQuery {
-  // Not `request.query`: there a repeated parameter becomes an array, and `a[b]=1` an object
-  const params = new URLSearchParams(rawQuery);
-  return {
-    payload: Object.fromEntries([...params].filter(([name]) => name.startsWith('vnp_'))),
-    isSigned: hasValidSignature(params, hashSecret),
-  };
-}
+/**
+ * Every `vnp_` parameter as it arrived. Not checked, see `hasValidSignature`.
+ *
+ * The parameters are not taken from `request.query`: there a repeated one becomes an array, and
+ * `a[b]=1` an object.
+ */
+export const payloadOf = (params: URLSearchParams): Record<string, string> =>
+  Object.fromEntries([...params].filter(([name]) => name.startsWith('vnp_')));

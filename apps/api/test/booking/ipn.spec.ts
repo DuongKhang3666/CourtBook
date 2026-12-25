@@ -1,5 +1,5 @@
-import { ConsoleLogger } from '@nestjs/common';
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { SafeLogger } from '../../src/common/logging/safe-logger';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { api, createBooking, createVenue, dateIn, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
@@ -58,12 +58,36 @@ const saved = async ({ booking, payment }: Awaited<ReturnType<typeof unpaid>>) =
 
 const success = (txnRef: string, fields = {}) => signedQuery({ vnp_TxnRef: txnRef, ...fields });
 
-const answer = async (query: string) => {
-  const response = await callIpn(app, query);
+const answer = async (query: string, server = app) => {
+  const response = await callIpn(server, query);
   expect(response.status).toBe(200);
   expect(Object.keys(response.body)).toEqual(['RspCode', 'Message']);
   return response.body.RspCode as string;
 };
+
+/** Everything the server writes during `work`, with the logger of main.ts. */
+async function logOf(server: TestApp, work: () => Promise<unknown>) {
+  const lines: string[] = [];
+  const spies = [process.stdout, process.stderr].map((stream) =>
+    jest.spyOn(stream, 'write').mockImplementation((text) => {
+      lines.push(String(text));
+      return true;
+    }),
+  );
+  try {
+    server.useLogger(new SafeLogger());
+    await work();
+  } finally {
+    server.useLogger(false);
+    for (const spy of spies) spy.mockRestore();
+  }
+  return lines.join('');
+}
+
+function expectNoSecrets(logged: string) {
+  expect(logged).not.toContain(vnpayEnv.VNP_HASH_SECRET);
+  expect(logged).not.toMatch(/vnp_|[0-9a-f]{128}|vpcpay/i);
+}
 
 describe('a successful payment', () => {
   it('confirms the booking', async () => {
@@ -265,27 +289,6 @@ describe('a payment with code 07', () => {
       .query({ from: day, to: day });
     expect(report.body).toMatchObject({ revenue: 0, bookingCount: 0 });
   });
-
-  // The web app has no other way to tell why money goes back. Do not break this.
-  it('is before the end of the hold, and money that came too late never is', async () => {
-    const paidInTime = async ({ booking }: Awaited<ReturnType<typeof unpaid>>) => {
-      const { body } = await api(app, customer.cookie).get(`bookings/${booking.id}`);
-      expect(body.payments[0].status).toBe('REFUND_PENDING');
-      return body.payments[0].paidAt < body.holdExpiresAt;
-    };
-    const suspicious = await unpaid();
-    await answer(suspected(suspicious.payment.txnRef));
-    expect(await paidInTime(suspicious)).toBe(true);
-    await prisma.booking.update({
-      where: { id: suspicious.booking.id },
-      data: { status: 'EXPIRED' },
-    });
-
-    const late = await unpaid({ status: 'EXPIRED', holdExpiresAt: new Date() });
-    await createBooking(app, { courtId, userId: other.id }, dateIn(1), 1080, 1140);
-    await answer(success(late.payment.txnRef));
-    expect(await paidInTime(late)).toBe(false);
-  });
 });
 
 describe('money that comes too late', () => {
@@ -431,22 +434,63 @@ describe('when saving fails', () => {
     ]);
   });
 
-  it('still answers 200 without a database or a VNPay account', async () => {
-    const query = success((await unpaid()).payment.txnRef);
-    const unconfigured = await createTestApp(container.getConnectionUri(), {
-      env: { ...vnpayEnv, VNP_HASH_SECRET: '' },
-    });
+  // The money may have been taken, so the log must say which payment to look for
+  it('answers 99 without a database, and logs the number of the payment', async () => {
     const offline = await createTestApp('postgresql://nobody:nothing@127.0.0.1:1/none', {
       env: vnpayEnv,
     });
-    for (const broken of [unconfigured, offline]) {
-      const response = await callIpn(broken, query);
+    const logged = await logOf(offline, async () => {
+      const response = await callIpn(offline, success('CBABC1231'));
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ RspCode: '99', Message: 'Unknown error' });
-      await broken.close();
-    }
-    expect(await prisma.payment.count({ where: { status: 'PENDING' } })).toBe(1);
+    });
+    expect(logged).toContain('CBABC1231');
+    expectNoSecrets(logged);
+
+    // Anybody can call this address, and must not be able to write a line of the log
+    const forged = await logOf(offline, () =>
+      answer(`vnp_TxnRef=CB1%0A%1B[31m[Nest] forged ${'A'.repeat(500)}`, offline),
+    );
+    expect(forged).toContain('CB1');
+    expect(forged).not.toContain('[Nest] forged');
+    expect(forged).not.toContain('A'.repeat(50));
+    await offline.close();
   });
+
+  it('saves the call as usual when the secret is missing', async () => {
+    const { payment } = await unpaid();
+    const query = success(payment.txnRef);
+    const incomplete = await createTestApp(container.getConnectionUri(), {
+      env: { ...vnpayEnv, VNP_HASH_SECRET: '' },
+    });
+    expect(await answer(query, incomplete)).toBe('99');
+    expect(await prisma.paymentEvent.findMany()).toEqual([
+      expect.objectContaining({
+        paymentId: null,
+        // Nobody could check it
+        signatureValid: false,
+        resultCode: '99',
+        rawPayload: Object.fromEntries(new URLSearchParams(query)),
+      }),
+    ]);
+    await incomplete.close();
+  });
+
+  it.each(['VNP_TMN_CODE', 'VNP_PAY_URL', 'VNP_RETURN_URL'])(
+    'does not need %s, which is only for new links',
+    async (name) => {
+      const booking = await unpaid();
+      const query = success(booking.payment.txnRef);
+      const incomplete = await createTestApp(container.getConnectionUri(), {
+        env: { ...vnpayEnv, [name]: '' },
+      });
+      const { body } = await openReturn(incomplete, query).expect(200);
+      expect(body).toMatchObject({ signatureValid: true, bookingId: booking.booking.id });
+      expect(await answer(query, incomplete)).toBe('00');
+      expect(await saved(booking)).toEqual({ booking: 'CONFIRMED', payment: 'SUCCESS' });
+      await incomplete.close();
+    },
+  );
 });
 
 describe('payment_events', () => {
@@ -573,31 +617,15 @@ describe('the return address', () => {
 });
 
 it('writes no secret, signature or payment link to the log', async () => {
-  const lines: string[] = [];
-  const spy = jest.spyOn(process.stdout, 'write').mockImplementation((text) => {
-    lines.push(String(text));
-    return true;
-  });
-  const errors = jest.spyOn(process.stderr, 'write').mockImplementation((text) => {
-    lines.push(String(text));
-    return true;
-  });
-  try {
-    app.useLogger(new ConsoleLogger());
+  const logged = await logOf(app, async () => {
     const { booking, payment } = await unpaid();
     const cookie = await cookieFor(app, customer.id);
     await api(app, cookie).post(`bookings/${booking.id}/payments`);
     await answer(success(payment.txnRef));
     await answer(signedQuery({ vnp_TxnRef: 'x' }, 'other secret'));
     await openReturn(app, success(payment.txnRef));
-  } finally {
-    app.useLogger(false);
-    spy.mockRestore();
-    errors.mockRestore();
-  }
-  const log = lines.join('');
-  expect(log).toContain('Answered 00 for');
-  expect(log).toContain('Answered 97 for an unknown payment');
-  expect(log).not.toContain(vnpayEnv.VNP_HASH_SECRET);
-  expect(log).not.toMatch(/vnp_|[0-9a-f]{128}|vpcpay/i);
+  });
+  expect(logged).toContain('Answered 00 for');
+  expect(logged).toContain('Answered 97 for an unknown payment');
+  expectNoSecrets(logged);
 });

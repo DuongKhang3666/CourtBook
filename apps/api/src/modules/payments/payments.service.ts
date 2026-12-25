@@ -12,7 +12,8 @@ import { foundOrThrow } from '../auth/ownership';
 import { refused } from '../bookings/booking-errors';
 import { statusAt } from '../bookings/booking-rules';
 import { bookingTransaction, lockBooking } from '../bookings/booking-transaction';
-import { isPaid, paymentUrlOf, readVnpayQuery, vnpayConfigOf } from './vnpay';
+import { hashSecretOf, isPaid, payloadOf, paymentUrlOf, vnpayConfigOf } from './vnpay';
+import { hasValidSignature } from './vnpay-signature';
 
 /**
  * No link in the last minute of a hold. Choosing a bank, typing the card and the OTP takes longer
@@ -85,8 +86,9 @@ export class PaymentsService {
    * at any time, and the IPN may come before or after it.
    */
   async readReturn(rawQuery: string): Promise<VnpayReturnResponse> {
-    const { payload, isSigned } = readVnpayQuery(rawQuery, vnpayConfigOf(this.env).hashSecret);
-    const callback = vnpayCallbackSchema.safeParse(payload);
+    const params = new URLSearchParams(rawQuery);
+    const isSigned = hasValidSignature(params, hashSecretOf(this.env));
+    const callback = vnpayCallbackSchema.safeParse(payloadOf(params));
     if (!isSigned || !callback.success) {
       return { signatureValid: isSigned, reportedSuccess: false, bookingId: null, txnRef: null };
     }

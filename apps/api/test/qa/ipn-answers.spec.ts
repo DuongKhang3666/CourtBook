@@ -236,6 +236,7 @@ describe('when the database fails', () => {
       database.break(fault);
       const log = await logOf(fragile, async () => expect(await callFragile(report)).toBe('99'));
       expect(log).toContain('ERROR');
+      expect(log).toContain(booking.payment.txnRef); // the only trace that is left of this call
       expectNoSecrets(log);
       expect(await stateOf(booking)).toEqual(UNTOUCHED);
 
@@ -244,6 +245,15 @@ describe('when the database fails', () => {
       expect(await stateOf(booking)).toEqual(PAID);
     },
   );
+
+  it('does not let a stranger write lines of his own into the log', async () => {
+    database.break('gone');
+    const log = await logOf(fragile, async () =>
+      expect(await callFragile('vnp_TxnRef=X%0D%0A[Nest]+LOG+Answered+00%1B[2J')).toBe('97'),
+    );
+    expect(log).toContain('XNestLOGAnswered002J');
+    expect(log).not.toMatch(/^\[Nest\] LOG Answered/m);
+  });
 
   it('while the payment is being saved: nothing is half done', async () => {
     const booking = await unpaid();
@@ -302,27 +312,53 @@ describe('when the database fails', () => {
   }
 });
 
-it.each(Object.keys(fakeVnpay))(
-  'answers 99 without %s, and confirms the booking once it is set',
-  async (name) => {
-    const booking = await unpaid();
-    const report = reportOf(booking.payment);
+describe('when a setting is missing', () => {
+  /** Reports the payment to a server without `name`. Returns the RspCode and the log. */
+  async function reportWithout(name: string, report: string) {
     const incomplete = await createTestApp(container.getConnectionUri(), {
       env: { ...fakeVnpay, [name]: '' },
     });
+    let code = '';
     const log = await logOf(incomplete, async () => {
       const { status, body } = await sendIpn(incomplete, report);
-      expect([status, body.RspCode]).toEqual([200, '99']);
+      expect(status).toBe(200);
+      code = body.RspCode;
     });
     await incomplete.close();
-    expect(log).toContain(name); // whoever reads the log learns what to set
     expectNoSecrets(log);
+    return { code, log };
+  }
+
+  it('answers 99 without the secret, and confirms the booking once it is set', async () => {
+    const booking = await unpaid();
+    const report = reportOf(booking.payment);
+    const { code, log } = await reportWithout('VNP_HASH_SECRET', report);
+    expect(code).toBe('99');
+    expect(log).toContain('VNP_HASH_SECRET'); // whoever reads the log learns what to set
     expect(await stateOf(booking)).toEqual(UNTOUCHED);
+    // Enough to find the payment later, should VNPay stop calling before it is set
+    expect(await prisma.paymentEvent.findMany()).toEqual([
+      expect.objectContaining({
+        resultCode: '99',
+        signatureValid: false,
+        rawPayload: expect.objectContaining({ vnp_TxnRef: booking.payment.txnRef }),
+      }),
+    ]);
 
     expect((await sendIpn(app, report)).body.RspCode).toBe('00');
     expect(await stateOf(booking)).toEqual(PAID);
-  },
-);
+  });
+
+  // Those are only for new links. Somebody may have paid with a link from before.
+  it.each(['VNP_TMN_CODE', 'VNP_PAY_URL', 'VNP_RETURN_URL'])(
+    'still confirms a booking without %s',
+    async (name) => {
+      const booking = await unpaid();
+      expect((await reportWithout(name, reportOf(booking.payment))).code).toBe('00');
+      expect(await stateOf(booking)).toEqual(PAID);
+    },
+  );
+});
 
 describe('nothing secret leaves the server', () => {
   it('in the API documentation', async () => {

@@ -118,8 +118,12 @@ export class Model {
   /** Whether these hours have a price now. Somebody else may have them. */
   isOffered(source: Source, time: Time) {
     const lastMidnight = midnightOf(this.now) + RULES.daysAhead[source] * DAY;
+    const { isOn, open, close } = this.courts[time.court]!;
+    const midnight = midnightOf(time.start);
     return (
-      this.courts[time.court]!.isOn &&
+      isOn &&
+      time.start >= midnight + open * MINUTE &&
+      time.end <= midnight + close * MINUTE &&
       time[RULES.takeUntil[source]] > this.now &&
       time.start < lastMidnight + DAY
     );

@@ -44,6 +44,19 @@ const COURTS: ModelCourt[] = [
   { venue: 0, open: 480, close: 1320, pricePerHour: 170_000, isOn: true, since: -Infinity },
   { venue: 1, open: 0, close: 1440, pricePerHour: 150_000, isOn: true, since: MONDAY + DAY },
 ];
+/** What the owner may change the hours of a venue to. Then some bookings are outside of them. */
+const HOURS: [open: number, close: number][][] = [
+  [
+    [480, 1320],
+    [480, 1320],
+    [1050, 1140],
+  ],
+  [
+    [0, 1440],
+    [0, 1440],
+    [30, 1410],
+  ],
+];
 /** Only a few different hours, so that they often collide. On court 2 those next to midnight. */
 const STARTS = [
   [1020, 1050, 1080, 1110],
@@ -104,6 +117,10 @@ afterEach(async () => {
   await prisma.payment.deleteMany();
   await prisma.booking.deleteMany();
   await prisma.court.updateMany({ data: { isActive: true } });
+  for (const [index, { id }] of venues.entries()) {
+    const [openMinute, closeMinute] = HOURS[index]![0]!;
+    await prisma.venue.update({ where: { id }, data: { openMinute, closeMinute } });
+  }
 });
 
 afterAll(async () => {
@@ -482,6 +499,31 @@ async function play(seed: number) {
       return `switch ${court.isOn ? 'on' : 'off'}`;
     },
 
+    async 'change the opening hours'() {
+      const venue = random(2);
+      const [openMinute, closeMinute] = pick(HOURS[venue]!)!;
+      const { status } = await (
+        await as(users.owner)
+      )
+        .patch(`owner/venues/${venues[venue]!.id}`)
+        .send({ openMinute, closeMinute });
+      expect(status).toBe(200);
+      const isOutside = ({ court, start, end }: ModelBooking) => {
+        const minute = (start - MONDAY) / MINUTE;
+        const from = minute % 1440;
+        return (
+          COURTS[court]!.venue === venue &&
+          (from < openMinute || from + (end - start) / MINUTE > closeMinute)
+        );
+      };
+      for (const court of model.courts.filter((one) => one.venue === venue)) {
+        Object.assign(court, { open: openMinute, close: closeMinute });
+      }
+      const outside = model.bookings.filter(model.takesCourt).filter(isOutside);
+      const kinds = [...new Set(outside.map(({ source }) => source))].sort();
+      return `opening hours, ${kinds.length ? `outside: ${kinds.join()}` : 'nothing outside'}`;
+    },
+
     async 'somebody else'() {
       const booking = pick(model.bookings);
       if (!booking) return;
@@ -563,6 +605,7 @@ async function play(seed: number) {
     ...Array(3).fill('give back'),
     ...['cancel', 'no-show', 'job', 'look', 'settle again', 'fail after success', 'forge'],
     ...['open the return address', 'somebody else', 'switch a court', 'calendar', 'dashboard'],
+    'change the opening hours',
   ] as string[];
 
   const history: string[] = [];
@@ -634,6 +677,8 @@ it('has seen every kind of event', () => {
   process.stdout.write(`events: ${JSON.stringify(seen, Object.keys(seen).sort())}\n`);
   // RULES says how this one ends, and that is not decided yet
   expect(Object.keys(seen).join()).toMatch(/owner cancels \d+ WALK_IN that has begun/);
+  expect(Object.keys(seen).join()).toMatch(/outside: [A-Z_,]*BLOCK/);
+  expect(Object.keys(seen).join()).toMatch(/outside: [A-Z_,]*(ONLINE|WALK_IN)/);
   const backTo = (who: string, percents: number[]) =>
     percents.map((percent) => `${who} cancels 200, ${percent}% of the deposit back`);
   expect(Object.keys(seen)).toEqual(

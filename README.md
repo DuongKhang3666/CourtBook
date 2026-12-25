@@ -24,14 +24,14 @@ Mật khẩu quản trị này chỉ dùng ở máy cá nhân; seed lên databas
 
 <p>
   <img src="docs/images/tim-san.jpg" width="260" alt="Trang tìm sân trên điện thoại: ô tên, khu vực, môn, ngày và danh sách cơ sở kèm giá">
-  <img src="docs/images/luoi-gio.jpg" width="260" alt="Lưới giờ trên điện thoại, đang chọn 17:00 đến 18:00, thanh đặt sân ghi tổng tiền, tiền cọc và phần trả tại sân">
+  <img src="docs/images/luoi-gio.jpg" width="260" alt="Lưới giờ trên điện thoại với tab chọn sân dính ở trên, đang chọn 17:00 đến 18:30 (1,5 giờ), thanh đặt sân ghi tổng tiền, tiền cọc và phần trả tại sân">
 </p>
 
 ![Lịch của chủ sân theo ngày: mỗi sân một hàng, các đơn tại quầy nằm trên trục giờ](docs/images/lich-chu-san.jpg)
 
 ![Báo cáo của chủ sân: doanh thu, số đơn, tỷ lệ lấp đầy so với kỳ trước và hai biểu đồ](docs/images/bao-cao.jpg)
 
-![Trang hoàn tiền của admin: các khoản chờ hoàn kèm mã giao dịch VNPay và nút đánh dấu đã chuyển tiền](docs/images/hoan-tien.jpg)
+<img src="docs/images/hoan-tien.jpg" width="720" alt="Trang hoàn tiền của admin: các khoản chờ hoàn kèm mã giao dịch VNPay và nút đánh dấu đã chuyển tiền; khoản cuối có nhãn VNPay nghi ngờ giao dịch">
 
 ## Tính năng
 

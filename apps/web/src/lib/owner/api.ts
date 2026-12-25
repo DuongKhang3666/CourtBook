@@ -1,12 +1,17 @@
 'use client';
 
 import {
+  bookingSchema,
+  calendarResponseSchema,
+  ownerBookingSchema,
   ownerCourtSchema,
   ownerVenueListResponseSchema,
   ownerVenueSchema,
   reportSummaryResponseSchema,
+  type CreateBlockRequest,
   type CreateCourtRequest,
   type CreateVenueRequest,
+  type CreateWalkInRequest,
   type OwnerCourt,
   type OwnerVenue,
   type ReplacePriceRulesRequest,
@@ -130,5 +135,78 @@ export function useReport(filter: ReportSummaryQuery | undefined) {
     },
     // Bookings arrive while the owner is elsewhere
     refetchOnWindowFocus: 'always',
+  });
+}
+
+export function useCalendar(venueId: string | undefined, from: string, to: string) {
+  return useQuery({
+    queryKey: ['owner', 'calendar', venueId, from, to],
+    enabled: venueId !== undefined,
+    queryFn: ({ signal }) =>
+      api.request(`/owner/venues/${venueId}/calendar?from=${from}&to=${to}`, {
+        schema: calendarResponseSchema,
+        signal,
+      }),
+    // Customers book while the owner watches: the same pace as their grid
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: 'always',
+  });
+}
+
+/** Everything that depends on the bookings, after one of them changed. */
+function useRefreshBookings() {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all(
+      [['owner', 'calendar'], ['owner', 'report'], ['availability']].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
+}
+
+export function useCreateWalkIn() {
+  return useMutation({
+    mutationFn: ({ courtId, body }: { courtId: string; body: CreateWalkInRequest }) =>
+      api.request(`/owner/courts/${courtId}/walk-ins`, {
+        method: 'POST',
+        body,
+        schema: ownerBookingSchema,
+      }),
+    // Also after a refusal: somebody else may have taken the hours. Waited for, so that the grid
+    // is already right when the form closes
+    onSettled: useRefreshBookings(),
+  });
+}
+
+export function useCreateBlock() {
+  return useMutation({
+    mutationFn: ({ courtId, body }: { courtId: string; body: CreateBlockRequest }) =>
+      api.request(`/owner/courts/${courtId}/blocks`, {
+        method: 'POST',
+        body,
+        schema: ownerBookingSchema,
+      }),
+    onSettled: useRefreshBookings(),
+  });
+}
+
+/** Also how blocked hours are opened again. */
+export function useCancelByOwner() {
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      api.request(`/bookings/${id}/cancel`, {
+        method: 'POST',
+        body: { reason: reason.trim() || undefined },
+        schema: bookingSchema,
+      }),
+    onSettled: useRefreshBookings(),
+  });
+}
+
+export function useMarkNoShow() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.request(`/owner/bookings/${id}/no-show`, { method: 'POST', schema: ownerBookingSchema }),
+    onSettled: useRefreshBookings(),
   });
 }

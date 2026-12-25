@@ -97,7 +97,7 @@ async function figures(from: string, to = from) {
   return { revenue, bookingCount, occupancyRate };
 }
 
-/** An online booking with a payment link for the deposit of 30.000, and what VNPay says about it. */
+/** An online booking with a payment link for the deposit, and what VNPay says about it. */
 async function booked(date: string, startMinute: number, vnpCode?: string) {
   const range = { courtId, date, startMinute, endMinute: startMinute + 60 };
   const { body: booking } = await book(app, await asCustomer(), range);
@@ -105,7 +105,7 @@ async function booked(date: string, startMinute: number, vnpCode?: string) {
     `bookings/${booking.id}/payments`,
   );
   if (vnpCode) {
-    const report = reportOf({ txnRef: link.txnRef, amount: 30_000, vnpCode });
+    const report = reportOf({ txnRef: link.txnRef, amount: booking.depositAmount, vnpCode });
     expect((await sendIpn(app, report)).body.RspCode).toBe('00');
   }
   return booking.id as string;
@@ -206,6 +206,72 @@ describe('at midnight in Vietnam, 17:00 in UTC', () => {
     expect(await noShow(two)).toBe(409); // ended an hour earlier
     // The venue keeps the deposit of the first, and has all the money of the second
     expect(await figures(TUESDAY)).toMatchObject({ revenue: 130_000, bookingCount: 2 });
+  });
+});
+
+// The example of section 4: 80.000 an hour before 17:00 and 120.000 after it, so 160.000 for these
+describe('a walk-in from 16:30 to 18:00', () => {
+  const hours = { date: TUESDAY, startMinute: 990, endMinute: 1080 };
+  const price = { totalAmount: 160_000, depositAmount: 0, payAtVenueAmount: 160_000 };
+
+  beforeEach(async () => {
+    const rules = [...allWeek(0, 1020, 80_000), ...allWeek(1020, 1440, 120_000)];
+    await prisma.priceRule.deleteMany({ where: { courtId } });
+    await prisma.priceRule.createMany({ data: rules.map((rule) => ({ ...rule, courtId })) });
+  });
+  const quote = async () =>
+    (await owner()).post(`owner/courts/${courtId}/walk-ins/quote`).send(hours);
+
+  it.each(['16:29:59.999', '16:30:00', '17:10:00', '17:59:59.999'])(
+    'costs the full price at %s',
+    async (time) => {
+      freezeTime(vietnam(`${TUESDAY}T${time}`));
+      if (time !== '16:29:59.999') {
+        // Only the counter may do this. Customers and repairs come too late.
+        const wanted = { ...hours, courtId };
+        const online = await api(app).post('bookings/quote').send(wanted);
+        const booked = await book(app, await asCustomer(), wanted);
+        for (const { body } of [online, booked, await block(TUESDAY, 990, 1080)]) {
+          expect(body.code).toBe('TIME_IN_PAST');
+        }
+      }
+      const asked = await quote();
+      expect([asked.status, asked.body]).toEqual([200, expect.objectContaining(price)]);
+      const { status, body } = await walkIn(TUESDAY, 990, 1080);
+      expect([status, body]).toEqual([201, expect.objectContaining(price)]);
+      expect(body.status).toBe('CONFIRMED');
+      expect(await figures(TUESDAY)).toMatchObject({ revenue: 160_000, bookingCount: 1 });
+    },
+  );
+
+  it('is not possible any more at 18:00', async () => {
+    freezeTime(vietnam(`${TUESDAY}T18:00:00`));
+    expect((await quote()).body.code).toBe('TIME_IN_PAST');
+    expect((await walkIn(TUESDAY, 990, 1080)).body.code).toBe('TIME_IN_PAST');
+    expect((await calendar(TUESDAY)).bookings).toEqual([]);
+  });
+
+  it('does not take the hours of a game that was just played', async () => {
+    freezeTime(vietnam('2027-01-04T09:00:00'));
+    await paid(TUESDAY, 960); // until 17:00
+    jest.setSystemTime(vietnam(`${TUESDAY}T17:10:00`));
+    expect((await walkIn(TUESDAY, 990, 1080)).body.code).toBe('SLOT_TAKEN');
+    expect((await walkIn(TUESDAY, 1020, 1080)).status).toBe(201);
+  });
+
+  it('can be a no-show at once, but cancelled only as RULES says', async () => {
+    freezeTime(vietnam(`${TUESDAY}T17:10:00`));
+    const { id } = (await walkIn(TUESDAY, 990, 1080)).body;
+    if (RULES.ownerCancelsUntil.WALK_IN === 'start') {
+      const cancelled = await (await owner()).post(`bookings/${id}/cancel`);
+      expect([cancelled.status, cancelled.body.code]).toEqual([409, 'BOOKING_STARTED']);
+      await (await owner()).post(`owner/bookings/${id}/no-show`).expect(200);
+      // Nobody paid anything in advance
+      expect(await figures(TUESDAY)).toMatchObject({ revenue: 0, bookingCount: 1 });
+    } else {
+      await (await owner()).post(`bookings/${id}/cancel`).expect(200);
+      expect(await figures(TUESDAY)).toMatchObject({ revenue: 0, bookingCount: 0 });
+    }
   });
 });
 

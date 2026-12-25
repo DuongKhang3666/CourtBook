@@ -53,6 +53,10 @@ beforeAll(async () => {
     await signUp(servers[0], 'admin-1@example.test', 'ADMIN'),
     await signUp(servers[0], 'admin-2@example.test', 'ADMIN'),
   ];
+  // To see which of the two is written down
+  for (const { id } of admins) {
+    await prisma.user.update({ where: { id }, data: { fullName: `Admin ${id}` } });
+  }
   const { courts } = await createVenue(servers[0], owner.id, {
     openMinute: 0,
     closeMinute: 1440,
@@ -258,7 +262,12 @@ it('gives back the right amount when the owner, the customer and VNPay come toge
     expect(byOwner.status).toBe(200);
     // Both answers tell about the same cancellation, the first one
     expect(byOwner.body.cancelledAt).toBe(byCustomer.body.cancelledAt);
-    return state;
+    const { cancelledBy } = byOwner.body;
+    expect(byCustomer.body.cancelledBy).toBe(cancelledBy);
+    // Half of it only goes with the name of the customer
+    if (cancelledBy === 'OWNER') expect(state).toBe('CANCELLED, REFUND_PENDING 30000');
+    else expect(cancelledBy).toBe('CUSTOMER');
+    return `${state} by ${cancelledBy}`;
   }));
 
 it('is either cancelled or missed when the game starts at that moment', () =>
@@ -346,11 +355,16 @@ it('gives money back once, and never before there is something to give back', ()
       if (status !== 200) expect([status, body.code]).toEqual([409, 'INVALID_STATUS']);
     }
     const done = [first, second].filter(({ status }) => status === 200);
-    expect(new Set(done.map(({ body }) => body.refundedAt)).size).toBe(done.length > 0 ? 1 : 0);
+    const { refundedById } = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
+    for (const { body } of done) {
+      expect(body.refundedAt).toBe(done[0]!.body.refundedAt);
+      expect(body.refundedBy).toBe(`Admin ${refundedById}`);
+    }
     expect(await stateOf(paid)).toBe(
       `CANCELLED, ${done.length > 0 ? 'REFUNDED' : 'REFUND_PENDING'} 30000`,
     );
-    return `${done.length} of 2 admins`;
+    const winner = admins.findIndex(({ id }) => id === refundedById) + 1;
+    return `${done.length} of 2 admins${winner ? `, number ${winner} first` : ''}`;
   }));
 
 /** Reads the whole table into the model, which then calculates the dashboard in its own way. */

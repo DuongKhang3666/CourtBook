@@ -129,6 +129,12 @@ const OWNER_ROUTES: OwnerRow[] = [
     ...([201, 404] as const),
   ],
   [
+    'post owner/courts/:id/walk-ins/quote',
+    ({ court }) => `owner/courts/${court.id}/walk-ins/quote`,
+    at(1200),
+    ...([200, 404] as const),
+  ],
+  [
     'post owner/courts/:id/blocks',
     ({ court }) => `owner/courts/${court.id}/blocks`,
     at(1200),
@@ -224,7 +230,8 @@ describe('under /owner', () => {
     if (route !== 'post owner/venues') expect(await databaseNow()).toBe(before);
 
     expect((await call(route, 'owner', path, body)).status).toBe(forOwner);
-    if (!route.startsWith('get ')) expect(await databaseNow()).not.toBe(before);
+    const onlyReads = route.startsWith('get ') || route.endsWith('/quote');
+    expect((await databaseNow()) === before).toBe(onlyReads);
   });
 
   it('answers the same for a venue of somebody else and for one that does not exist', async () => {
@@ -275,6 +282,28 @@ describe('cancelling, which customers and owners share', () => {
     const { status } = await call('post', role, `bookings/${booking.id}/cancel`);
     expect(status).toBe(expected);
     expect((await databaseNow()) === before).toBe(expected !== 200);
+  });
+});
+
+describe('who cancelled and who sent the money back', () => {
+  it('tells the customer the side, and only admins the name', async () => {
+    const { booking, refund } = await createWorld();
+    await prisma.user.update({ where: { id: ids.owner }, data: { fullName: 'Chủ Sân Kín' } });
+    await prisma.user.update({ where: { id: ids.admin }, data: { fullName: 'Quản Trị Kín' } });
+    expect((await call('post', 'owner', `bookings/${booking.id}/cancel`)).status).toBe(200);
+    const done = await call('post', 'admin', `admin/refunds/${refund.id}/complete`);
+    expect(done.body.refundedBy).toBe('Quản Trị Kín');
+
+    const mine = await call('get', 'customer', `bookings/${booking.id}`);
+    expect(mine.body.cancelledBy).toBe('OWNER');
+    const refunded = await call('get', 'customer', `bookings/${refund.bookingId}`);
+    expect(refunded.body.payments).toEqual([expect.objectContaining({ status: 'REFUNDED' })]);
+    const list = await call('get', 'customer', 'me/bookings');
+    for (const { text } of [mine, refunded, list]) {
+      for (const secret of ['Kín', ids.owner, ids.admin, 'owner@example', 'refundedBy', 'ById']) {
+        expect(text).not.toContain(secret);
+      }
+    }
   });
 });
 

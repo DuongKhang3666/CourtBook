@@ -88,6 +88,15 @@ export const brokenRules = (prisma: PrismaClient) => prisma.$queryRaw<
   SELECT 'refunded_at does not fit the status', code FROM paid
   WHERE (refunded_at IS NOT NULL) <> (status = 'REFUNDED')
   UNION ALL
+  SELECT 'refunded by nobody, or by somebody who is no admin', code
+  FROM paid LEFT JOIN users u ON u.id = paid.refunded_by
+  WHERE (paid.status = 'REFUNDED') <> (u.id IS NOT NULL) OR u.role <> 'ADMIN'
+  UNION ALL
+  SELECT 'cancelled by nobody, or by a stranger', b.code
+  FROM bookings b JOIN courts c ON c.id = b.court_id JOIN venues v ON v.id = c.venue_id
+  WHERE (b.status = 'CANCELLED') <> (b.cancelled_by IS NOT NULL)
+    OR (b.cancelled_by <> v.owner_id AND b.cancelled_by IS DISTINCT FROM b.user_id)
+  UNION ALL
   SELECT 'a payment that is not the deposit', code FROM paid WHERE amount <> deposit_amount
   UNION ALL
   SELECT 'a refund for nothing', code FROM paid

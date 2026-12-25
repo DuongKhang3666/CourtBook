@@ -291,6 +291,7 @@ VNPay gọi lại tối đa 10 lần, cách nhau 5 phút khi nhận `01`, `04`, 
 | PUT | `/owner/courts/:id/price-rules` | OWNER |
 | GET | `/owner/venues/:id/calendar?from=&to=` | OWNER |
 | POST | `/owner/courts/:id/walk-ins`, `/owner/courts/:id/blocks` | OWNER |
+| POST | `/owner/courts/:id/walk-ins/quote` (giá đơn tại quầy, kể cả giờ đã bắt đầu) | OWNER |
 | POST | `/owner/bookings/:id/no-show` | OWNER |
 | GET | `/owner/reports/summary?venueId=&from=&to=` | OWNER |
 | GET, POST | `/admin/venues`, `/admin/venues/:id/approve`, `/admin/venues/:id/reject` | ADMIN |

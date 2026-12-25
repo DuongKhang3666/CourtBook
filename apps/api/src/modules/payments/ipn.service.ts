@@ -108,12 +108,19 @@ export class IpnService {
       include: { booking: { include: { payments: true } } },
     });
     if (Number(callback.vnp_Amount) !== payment.amount * 100) return '04';
-    if (payment.status !== PaymentStatus.PENDING) return '02';
+
+    const tookMoney = isPaid(callback) || isPaidButSuspected(callback);
+    // VNPay may report a failure first and the money later. Then the money counts. The other way
+    // round nothing changes, and a payment that is settled with money never changes either.
+    const isOpen =
+      payment.status === PaymentStatus.PENDING ||
+      (payment.status === PaymentStatus.FAILED && tookMoney);
+    if (!isOpen) return '02';
 
     // Without a confirmation the booking stays as it is. A hold keeps its slot until it ends, so
     // the customer can try again.
     let result: Prisma.PaymentUpdateInput;
-    if (!isPaid(callback) && !isPaidButSuspected(callback)) {
+    if (!tookMoney) {
       result = { status: PaymentStatus.FAILED };
     } else if (isPaid(callback) && (await this.confirm(tx, payment.booking, now))) {
       result = { status: PaymentStatus.SUCCESS, paidAt: now };

@@ -194,7 +194,7 @@ describe('a failed payment', () => {
     ['00', '02'],
     ['00', '01'],
     ['99', '00'],
-    // This 07 does not say that money was taken, see isPaidButSuspected
+    // Nothing here says that money was taken, see isPaidButSuspected
     ['24', '07'],
     ['', ''],
   ])('with code "%s" and status "%s" leaves the booking on hold', async (code, status) => {
@@ -218,16 +218,118 @@ describe('a failed payment', () => {
   });
 });
 
-// VNPay took the money and suspects fraud. Decided by the user: never confirm, give it back.
-describe('a payment with code 07', () => {
-  const suspected = (txnRef: string, status = '07') =>
-    success(txnRef, { vnp_ResponseCode: '07', vnp_TransactionStatus: status });
+// A second card on the page of VNPay, or a bank that changed its answer. Decided by the user: the
+// customer must not lose money because of what VNPay said first.
+describe('a payment that failed first and then took the money', () => {
+  const failed = async (overrides: Parameters<typeof unpaid>[0] = {}) => {
+    const created = await unpaid(overrides);
+    const query = success(created.payment.txnRef, {
+      vnp_ResponseCode: '24',
+      vnp_TransactionStatus: '02',
+    });
+    expect(await answer(query)).toBe('00');
+    expect((await saved(created)).payment).toBe('FAILED');
+    return { ...created, failure: query };
+  };
+  const paymentOf = ({ payment }: { payment: { id: string } }) =>
+    prisma.payment.findUniqueOrThrow({ where: { id: payment.id } });
 
-  it.each(['07', '00', '02'])(
-    'and status %s goes back in full, and the booking stays on hold',
-    async (status) => {
+  it('confirms the booking while it is on hold, whatever VNPay says after that', async () => {
+    const booking = await failed();
+    const query = success(booking.payment.txnRef);
+    expect(await answer(query)).toBe('00');
+    expect(await saved(booking)).toEqual({ booking: 'CONFIRMED', payment: 'SUCCESS' });
+    const row = await paymentOf(booking);
+    expect(row).toMatchObject({ responseCode: '00', refundAmount: 0, paidAt: expect.any(Date) });
+
+    expect(await answer(query)).toBe('02');
+    expect(await answer(booking.failure)).toBe('02');
+    expect(await paymentOf(booking)).toEqual(row);
+    expect((await saved(booking)).booking).toBe('CONFIRMED');
+  });
+
+  it('confirms a booking whose hold is over, when the slot is still free', async () => {
+    const booking = await failed({ status: 'EXPIRED', holdExpiresAt: minutesAgo(1) });
+    expect(await answer(success(booking.payment.txnRef))).toBe('00');
+    expect(await saved(booking)).toEqual({ booking: 'CONFIRMED', payment: 'SUCCESS' });
+  });
+
+  it.each(['somebody else has the slot', 'the game has started'])(
+    'goes back in full when %s',
+    async (reason) => {
+      const booking = await failed({ status: 'EXPIRED', holdExpiresAt: minutesAgo(1) });
+      if (reason === 'the game has started') freezeTime(booking.booking.startAt);
+      else await createBooking(app, { courtId, userId: other.id }, dateIn(1), 1110, 1170);
+      expect(await answer(success(booking.payment.txnRef))).toBe('00');
+      expect(await saved(booking)).toEqual({ booking: 'EXPIRED', payment: 'REFUND_PENDING' });
+      expect((await paymentOf(booking)).refundAmount).toBe(48_000);
+    },
+  );
+
+  it('goes back in full when the booking was cancelled', async () => {
+    const booking = await failed();
+    await api(app, customer.cookie).post(`bookings/${booking.booking.id}/cancel`).expect(200);
+    expect(await answer(success(booking.payment.txnRef))).toBe('00');
+    expect(await saved(booking)).toEqual({ booking: 'CANCELLED', payment: 'REFUND_PENDING' });
+  });
+
+  it('goes back in full when another attempt has paid the booking', async () => {
+    const booking = await failed();
+    const second = await addPayment(app, booking.booking);
+    expect(await answer(success(second.txnRef))).toBe('00');
+    expect(await answer(success(booking.payment.txnRef))).toBe('00');
+    expect(await saved(booking)).toEqual({ booking: 'CONFIRMED', payment: 'REFUND_PENDING' });
+    expect((await paymentOf({ payment: second })).status).toBe('SUCCESS');
+  });
+
+  it.each([
+    ['07', '07'],
+    ['00', '07'],
+  ])('goes back in full with the codes %s and %s', async (code, status) => {
+    const booking = await failed();
+    const fields = { vnp_ResponseCode: code, vnp_TransactionStatus: status };
+    expect(await answer(success(booking.payment.txnRef, fields))).toBe('00');
+    expect(await saved(booking)).toEqual({ booking: 'PENDING_PAYMENT', payment: 'REFUND_PENDING' });
+  });
+
+  it('still needs the right amount, and a second failure changes nothing', async () => {
+    const booking = await failed();
+    const before = await paymentOf(booking);
+    const { txnRef } = booking.payment;
+    expect(await answer(success(txnRef, { vnp_Amount: '100' }))).toBe('04');
+    expect(await answer(booking.failure)).toBe('02');
+    expect(await answer(success(txnRef, { vnp_ResponseCode: '51' }))).toBe('02');
+    expect(await paymentOf(booking)).toEqual(before);
+  });
+});
+
+it.each(['SUCCESS', 'REFUND_PENDING', 'REFUNDED'] as const)(
+  'answers 02 for a payment that is %s, whatever VNPay says',
+  async (status) => {
+    const { booking } = await unpaid({ status: 'CONFIRMED' });
+    const payment = await addPayment(app, booking, { status, paidAt: minutesAgo(5) });
+    for (const code of ['00', '07', '24']) {
+      expect(await answer(success(payment.txnRef, { vnp_ResponseCode: code }))).toBe('02');
+    }
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toEqual(payment);
+  },
+);
+
+// VNPay took the money and suspects fraud. Decided by the user: never confirm, give it back.
+describe('a payment that VNPay suspects', () => {
+  const suspected = (txnRef: string, code = '07', status = '07') =>
+    success(txnRef, { vnp_ResponseCode: code, vnp_TransactionStatus: status });
+
+  it.each([
+    ['07', '07'],
+    ['07', '00'],
+    ['07', '02'],
+    ['00', '07'],
+  ])(
+    'with code %s and status %s goes back in full, and the booking stays on hold',
+    async (code, status) => {
       const booking = await unpaid();
-      expect(await answer(suspected(booking.payment.txnRef, status))).toBe('00');
+      expect(await answer(suspected(booking.payment.txnRef, code, status))).toBe('00');
       expect(await saved(booking)).toEqual({
         booking: 'PENDING_PAYMENT',
         payment: 'REFUND_PENDING',
@@ -236,11 +338,11 @@ describe('a payment with code 07', () => {
       expect(row).toMatchObject({
         refundAmount: 48_000,
         paidAt: expect.any(Date),
-        responseCode: '07',
+        responseCode: code,
         providerTxnNo: '14226112',
       });
 
-      expect(await answer(suspected(booking.payment.txnRef, status))).toBe('02');
+      expect(await answer(suspected(booking.payment.txnRef, code, status))).toBe('02');
       // Not even a success later on can use this payment
       expect(await answer(success(booking.payment.txnRef))).toBe('02');
       expect(await prisma.payment.findUniqueOrThrow({ where: { id: row.id } })).toEqual(row);

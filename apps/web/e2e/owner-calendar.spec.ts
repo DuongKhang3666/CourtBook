@@ -1,10 +1,11 @@
 // The calendar of an owner against the real API: bookings at the counter, blocked hours, hours
 // taken by somebody else meanwhile, and games nobody came to. Every test has a court of its own.
-import { expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test';
 import type { OwnerBooking, ReportSummaryResponse } from '@courtbook/shared';
 import { daysFromToday } from './booking-mocks';
 import { playAnHourAgo } from './database';
-import { fillLogin, signUp } from './helpers';
+import { fillLogin, newAccount, signUp } from './helpers';
 import { cell, test, type LiveCourt } from './live-booking';
 import { WEB_URL } from './stack';
 
@@ -252,4 +253,108 @@ test('the calendar catches up, keeps the courts that are off, and takes a typed 
   await expect(page).toHaveURL(`/owner/calendar?venue=${venueId}&date=${daysFromToday(-1)}`);
   await page.locator('[data-slot-cell][aria-label$=", đã qua"]').first().click({ force: true });
   await expect(page.getByText('Giờ này đã qua.')).toBeVisible();
+});
+
+/**
+ * A court of a venue that never closes, so that a game can be running whatever time the test runs
+ * at. The owner of it is signed in on `page`.
+ */
+async function courtOpenAllDay(page: Page, browser: Browser) {
+  await signUp(page.context(), newAccount(), 'OWNER');
+  const send = async (request: APIRequestContext, method: string, path: string, data: object) => {
+    const response = await request.fetch(`${WEB_URL}/api/v1/${path}`, {
+      method,
+      data,
+      headers: { Origin: WEB_URL },
+    });
+    expect(response.ok(), `${method} ${path}: ${await response.text()}`).toBe(true);
+    return response.json();
+  };
+  const venue = (await send(page.request, 'POST', 'owner/venues', {
+    name: `Sân đêm ${randomUUID().slice(0, 8)}`,
+    address: '12 Đường Thử Nghiệm',
+    district: 'Quận 12',
+    city: 'TP. Hồ Chí Minh',
+    phone: '0900000000',
+    openMinute: 0,
+    closeMinute: 1440,
+  })) as { id: string };
+
+  const admin = await browser.newContext();
+  await send(admin.request, 'POST', 'auth/login', {
+    email: 'demo.admin@example.test',
+    password: 'courtbook-admin',
+  });
+  await send(admin.request, 'POST', `admin/venues/${venue.id}/approve`, {});
+  await admin.close();
+
+  const court = (await send(page.request, 'POST', `owner/venues/${venue.id}/courts`, {
+    name: 'Sân 1',
+    sport: 'BADMINTON',
+  })) as { id: string };
+  await send(page.request, 'PUT', `owner/courts/${court.id}/price-rules`, {
+    rules: ['WEEKDAY', 'WEEKEND'].map((dayType) => ({
+      dayType,
+      startMinute: 0,
+      endMinute: 1440,
+      pricePerHour: 100_000,
+    })),
+  });
+  return {
+    venueId: venue.id,
+    // A venue without a court is not shown to the tests that search
+    close: () => send(page.request, 'PATCH', `owner/courts/${court.id}`, { isActive: false }),
+  };
+}
+
+test('a game that is running can still be written down at the counter', async ({
+  page,
+  browser,
+}) => {
+  const { venueId, close } = await courtOpenAllDay(page, browser);
+  const [hours, minutes] = new Date()
+    .toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh' })
+    .split(':')
+    .map(Number);
+  // The half hour of now. After 23:00 the last full hour of the day is the one that is running
+  const minute = Math.min(hours! * 60 + (minutes! < 30 ? 0 : 30), 1380);
+  const time = [Math.floor(minute / 60), minute % 60]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+
+  await page.goto(`/owner/calendar?venue=${venueId}&date=${daysFromToday(0)}`);
+  const now = page.getByRole('button', { name: new RegExp(`^Sân 1, ${time} đến`) });
+  await expect(now).toHaveAccessibleName(/đã bắt đầu, còn ghi được đơn tại quầy$/);
+  await now.click();
+
+  const form = page.getByRole('form', { name: 'Tạo đơn tại quầy' });
+  await expect(form).toContainText('Thu tại sân 100.000đ (1 giờ)');
+  await expect(form).toContainText('Giờ chơi đã bắt đầu: vẫn tính đủ cả khung');
+  await form.getByLabel('Tên khách').fill('Khách Đang Chơi');
+  await form.getByRole('button', { name: 'Tạo đơn tại quầy' }).click();
+
+  await expect(page.getByText(/Đã tạo đơn CB\w{6} cho Khách Đang Chơi/)).toBeVisible();
+  await expect(now).toHaveAccessibleName(/đơn tại quầy, Khách Đang Chơi/);
+  await now.click();
+  const panel = page.getByRole('region', { name: 'Chi tiết đơn' });
+  await expect(panel.getByRole('button', { name: 'Đánh dấu không đến' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Hủy đơn' })).toHaveCount(0);
+  await close();
+});
+
+test('two months ahead hours can be blocked but not booked', async ({ page, court }) => {
+  const venueId = await openCalendar(page, daysFromToday(60));
+  const free = cell(page, court, '09:00');
+  await expect(free).toHaveAccessibleName(/còn trống, chỉ khóa giờ được$/);
+  await free.click();
+  await expect(page.getByRole('radio', { name: 'Đơn tại quầy' })).toBeDisabled();
+  await expect(page.getByText('Đơn tại quầy chỉ tạo được cho 14 ngày tới')).toBeVisible();
+  const form = page.getByRole('form', { name: 'Khóa giờ' });
+  await form.getByRole('button', { name: 'Khóa giờ' }).click();
+  await expect(page.getByText(/Đã khóa 09:00–09:30/)).toBeVisible();
+  await expect(free).toHaveAccessibleName(/đã khóa/);
+
+  await page.goto(`/owner/calendar?venue=${venueId}&date=${daysFromToday(91)}`);
+  await cell(page, court, '09:00').click({ force: true });
+  await expect(page.getByText('Chỉ khóa giờ được trong 90 ngày tới.')).toBeVisible();
 });

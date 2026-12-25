@@ -61,6 +61,14 @@ async function leaveForVnpay(page: Page, name = 'Thanh toán cọc 36.000đ') {
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const main = (page: Page) => page.getByRole('main');
 
+/** The API lists the oldest payment first, so the newest one is on the last page. */
+async function openLastRefundPage(admin: Page, tab: 'pending' | 'done', status: string) {
+  const answer = await admin.request.get(`${WEB_URL}/api/v1/admin/refunds?status=${status}`);
+  const { total, limit } = (await answer.json()) as AdminRefundListResponse;
+  const page = Math.max(1, Math.ceil(total / limit));
+  await admin.goto(`${WEB_URL}/admin/refunds?status=${tab}&page=${page}`);
+}
+
 test('pay the deposit, see it confirmed by the IPN, then cancel', async ({
   page,
   context,
@@ -90,10 +98,12 @@ test('pay the deposit, see it confirmed by the IPN, then cancel', async ({
     .getByRole('button', { name: 'Hủy đơn, nhận lại 36.000đ' })
     .click();
   await expect(main(page)).toContainText('Đã hủy đơn. Bạn được hoàn 36.000đ.');
+  await expect(main(page)).toContainText('Bạn đã hủy lúc');
   await expect(main(page)).toContainText('Chờ hoàn 36.000đ.');
 
   await page.goto('/me/bookings?tab=cancelled');
   await expect(page.getByRole('article')).toContainText('Chờ hoàn 36.000đ.');
+  await expect(page.getByRole('article')).toContainText('Bạn đã hủy');
 
   // The way back from VNPay opened again later tells how the booking stands now
   await page.goto(`/payment/result?${answer}`);
@@ -157,6 +167,7 @@ test('money that arrives after somebody else took the hour is promised back', as
 test('a payment VNPay is unsure about is promised back and can be made again', async ({
   page,
   context,
+  browser,
   court,
 }) => {
   await signUp(context);
@@ -175,6 +186,39 @@ test('a payment VNPay is unsure about is promised back and can be made again', a
   const paid = answerOf(await leaveForVnpay(page, 'Thanh toán lại'));
   await callIpn(page, paid);
   await page.goto(`/payment/result?${paid}`);
+  await expect(heading(page)).toHaveText('Đã đặt sân');
+  const [code] = (await main(page).innerText()).match(/CB[2-9A-HJ-NP-Z]{6}/)!;
+
+  // The admin is told which money VNPay is unsure about
+  const admin = await (await browser.newContext()).newPage();
+  await admin.goto(`${WEB_URL}/login`);
+  await fillLogin(admin, 'demo.admin@example.test', 'courtbook-admin');
+  await expect(admin).toHaveURL(`${WEB_URL}/admin/venues`);
+  await openLastRefundPage(admin, 'pending', 'REFUND_PENDING');
+  const row = admin.getByRole('row').filter({ hasText: code });
+  await expect(row).toContainText('VNPay nghi ngờ giao dịch');
+  await row.getByRole('button', { name: /^Đã chuyển tiền/ }).click();
+  await expect(admin.getByRole('alertdialog')).toContainText('mã 07');
+  await admin.context().close();
+});
+
+// VNPay may say "failed" and take the money afterwards: paying again then would pay twice
+test('money reported after a failure is waited for, not asked for again', async ({
+  page,
+  context,
+  court,
+}) => {
+  await signUp(context);
+  await hold(page, court, '&start=16:00&end=17:00');
+  const address = await leaveForVnpay(page, 'Thanh toán cọc 24.000đ');
+  await callIpn(page, answerOf(address, '24'));
+
+  const paid = answerOf(address);
+  await page.goto(`/payment/result?${paid}`);
+  await expect(heading(page)).toHaveText('Đang xác nhận thanh toán');
+  await expect(page.getByRole('button', { name: 'Thanh toán lại' })).toHaveCount(0);
+
+  await callIpn(page, paid);
   await expect(heading(page)).toHaveText('Đã đặt sân');
 });
 
@@ -241,17 +285,16 @@ test('a paid booking the owner cancels is refunded by the admin, and the custome
 
   await admin.getByRole('link', { name: 'Đã hoàn', exact: true }).click();
   await expect(admin).toHaveURL(`${WEB_URL}/admin/refunds?status=done`);
-  // The API lists the oldest payment first, so the newest one is on the last page
-  const done = await (
-    await admin.request.get(`${WEB_URL}/api/v1/admin/refunds?status=REFUNDED`)
-  ).json();
-  const last = Math.ceil((done as AdminRefundListResponse).total / done.limit);
-  if (last > 1) await admin.goto(`${WEB_URL}/admin/refunds?status=done&page=${last}`);
+  await openLastRefundPage(admin, 'done', 'REFUNDED');
   await expect(row).toContainText('Đã hoàn lúc');
+  await expect(row).toContainText('bởi Quản Trị Demo');
+  await expect(row).not.toContainText('nghi ngờ');
   await expect(row.getByRole('button')).toHaveCount(0);
   await admin.context().close();
 
   await page.goto(booking);
-  await expect(main(page)).toContainText('Lý do: Sân ngập nước');
+  await expect(main(page)).toContainText(/Chủ sân đã hủy lúc .*Lý do: Sân ngập nước/);
   await expect(main(page)).toContainText('Đã hoàn 24.000đ.');
+  await page.goto('/me/bookings?tab=cancelled');
+  await expect(page.getByRole('article')).toContainText('Chủ sân đã hủy. Lý do: Sân ngập nước');
 });

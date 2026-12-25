@@ -1,4 +1,4 @@
-import { parseVenueFilters, venuesHref, venuesTitle } from './filters';
+import { parseVenueFilters, sharedDistrictNote, venuesHref, venuesTitle } from './filters';
 
 const TODAY = '2026-12-24';
 const parse = (params: Record<string, string | string[]>) => parseVenueFilters(params, TODAY);
@@ -68,5 +68,20 @@ describe('venuesTitle', () => {
     expect(venuesTitle({ sport: 'BADMINTON', district: 'Quận 1', page: 1 })).toBe(
       'Sân cầu lông tại Quận 1',
     );
+  });
+});
+
+describe('sharedDistrictNote', () => {
+  const venues = (...cities: string[]) => cities.map((city) => ({ city }));
+
+  it('says that the district of the filter is in several cities, and names them', () => {
+    expect(sharedDistrictNote('Quận 1', venues('TP. Hồ Chí Minh', 'Cần Thơ', 'Cần Thơ'))).toBe(
+      'Có Quận 1 ở nhiều thành phố (Cần Thơ, TP. Hồ Chí Minh). Xem thành phố ghi trên từng cơ sở.',
+    );
+  });
+
+  it('says nothing for one city, or without a district filter', () => {
+    expect(sharedDistrictNote('Quận 1', venues('Cần Thơ', 'Cần Thơ'))).toBeNull();
+    expect(sharedDistrictNote(undefined, venues('Cần Thơ', 'Đà Nẵng'))).toBeNull();
   });
 });

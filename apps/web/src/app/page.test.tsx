@@ -10,6 +10,10 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
 }));
 jest.mock('next/server', () => ({ connection: () => Promise.resolve() }));
+// Sets the box in the browser. On the server it only says which day it will set
+jest.mock('@/components/venue/choose-date', () => ({
+  ChooseDate: ({ date }: { date: string }) => <span data-choose={date} />,
+}));
 jest.mock('@/lib/venues/server-api', () => ({
   getDistricts: () => Promise.resolve({ items: [] }),
   getVenues: ({ date }: { date: string }) =>
@@ -27,12 +31,6 @@ async function render() {
   return html.replaceAll('<!-- -->', '');
 }
 
-/** The value of the date box as the server sends it. */
-const chosenDay = (html: string) => {
-  const select = html.match(/<select[^>]*name="date"[^>]*>(.*?)<\/select>/s)![1]!;
-  return select.match(/<option value="([^"]*)" selected=""/)?.[1];
-};
-
 it.each([
   ['today', 2, 0, 'hôm nay'],
   ['tomorrow', 0, 1, 'ngày mai'],
@@ -40,7 +38,7 @@ it.each([
   freeToday = total;
   const html = await render();
   expect(html).toContain(`Còn giờ trống ${word}`);
-  // The boundary that streams the answer comes after its placeholder: the last box is the one seen
-  const boxes = html.match(/<select[^>]*name="date".*?<\/select>/gs)!;
-  expect(chosenDay(boxes.at(-1)!)).toBe(addDays(todayInVietnam(), ahead));
+  // One box only, so that nothing the visitor chose in it can be swapped away
+  expect(html.match(/<select[^>]*name="date"/g)).toHaveLength(1);
+  expect(html).toContain(`data-choose="${addDays(todayInVietnam(), ahead)}"`);
 });

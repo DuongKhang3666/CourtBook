@@ -1,3 +1,5 @@
+'use client';
+
 import { Select } from '@/components/ui/select';
 import { bookableDates } from '@/lib/booking/dates';
 import { dayAndMonth, formatDate } from '@/lib/format';
@@ -12,7 +14,15 @@ const dateLabel = (date: string, index: number) =>
 
 export function DateSelect({ today, selected = '' }: { today: string; selected?: string }) {
   return (
-    <Select id="search-date" name="date" defaultValue={selected}>
+    <Select
+      id="search-date"
+      name="date"
+      defaultValue={selected}
+      // Told to ChooseDate: a day the visitor picked stays
+      onChange={(event) => {
+        event.currentTarget.dataset.touched = 'true';
+      }}
+    >
       <option value="">Mọi ngày</option>
       {bookableDates(today).map((date, index) => (
         <option key={date} value={date}>

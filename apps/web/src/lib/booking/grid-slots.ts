@@ -9,7 +9,15 @@ import {
 } from '@courtbook/shared';
 
 export type CellState =
-  'AVAILABLE' | 'HELD' | 'BOOKED' | 'TOO_SHORT' | 'PAST' | 'CLOSED' | 'NO_PRICE';
+  | 'AVAILABLE'
+  | 'HELD'
+  /** Held by the visitor themselves, which only their own list of bookings can tell */
+  | 'YOURS'
+  | 'BOOKED'
+  | 'TOO_SHORT'
+  | 'PAST'
+  | 'CLOSED'
+  | 'NO_PRICE';
 
 export type GridSlot = {
   startMinute: number;
@@ -59,6 +67,22 @@ export type CourtCells = AvailabilityResponse['courts'][number] & { cells: GridS
 
 export const toCourtCells = (courts: AvailabilityResponse['courts'], date: string, now: number) =>
   courts.map((court): CourtCells => ({ ...court, cells: toGridSlots(court.slots, date, now) }));
+
+/** A range of one court on the day shown. */
+export type HeldRange = { courtId: string; startMinute: number; endMinute: number };
+
+export const holdsCell = (hold: HeldRange, courtId: string, minute: number) =>
+  hold.courtId === courtId && hold.startMinute <= minute && minute < hold.endMinute;
+
+export const markOwnHolds = (courts: CourtCells[], holds: readonly HeldRange[]) =>
+  courts.map((court) => ({
+    ...court,
+    cells: court.cells.map((cell) =>
+      cell.state === 'HELD' && holds.some((hold) => holdsCell(hold, court.id, cell.startMinute))
+        ? { ...cell, state: 'YOURS' as const }
+        : cell,
+    ),
+  }));
 
 /**
  * Prices above the cheapest one of that court and day are "peak" prices, which the grid marks so

@@ -24,6 +24,7 @@ export function noticeText(notice: Notice, selection: Selection | null) {
       return {
         BOOKED: `Giờ ${time} đã có người đặt.`,
         HELD: `Giờ ${time} đang có người giữ để thanh toán, có thể trống lại sau ít phút.`,
+        YOURS: `Bạn đang giữ giờ ${time}, chưa trả cọc.`,
         TOO_SHORT: `Khoảng trống lúc ${time} chưa đủ 1 giờ nên không đặt được.`,
         PAST: `Giờ ${time} đã qua.`,
         CLOSED: `Sân không mở lúc ${time}.`,

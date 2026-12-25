@@ -10,7 +10,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { ROLE_LABELS } from '@/components/layout/nav-items';
 import type { HoldProblem } from '@/lib/booking/hold-problem';
 import { formatDuration, formatMoney } from '@/lib/format';
-import { useRoomUnderBar } from './use-room-under-bar';
+import { useRoomForBar } from './use-room-for-bar';
 
 export type BarSelection = {
   courtName: string;
@@ -60,12 +60,13 @@ export function BookingBar({
   notice?: React.ReactNode;
   loginHref: string;
 }) {
-  const bar = useRoomUnderBar<HTMLElement>(pinned);
+  const bar = useRoomForBar<HTMLElement>(pinned, 'bottom');
 
   return (
     <section
       aria-label="Đặt sân"
       ref={bar}
+      data-sticky-bar=""
       // Sticks to the bottom of the screen for as long as the grid is around it. Not on a very low
       // window (phone on its side, or 200% zoom): there it would cover most of the grid
       className={cn(

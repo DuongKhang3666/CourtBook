@@ -39,6 +39,9 @@ test('holding a slot leads to the checkout page with what was held', async ({ pa
     return json(route, 201, booking);
   });
   await answerBooking(page, () => booking);
+  // What the customer holds, as their own list tells it
+  let mine: Booking[] = [];
+  await page.route('**/api/v1/me/bookings?*', (route) => json(route, 200, listOf(mine)));
 
   const date = daysFromToday(3);
   await page.goto(`/venues/${venue.slug}?date=${date}&court=${venue.courts[0]!.id}&start=18:00`);
@@ -60,10 +63,21 @@ test('holding a slot leads to the checkout page with what was held', async ({ pa
 
   // Back on the grid the time is held, by this customer, and the page points to the booking
   blocks = [[0, '18:00', '19:00', 'HELD']];
+  mine = [
+    {
+      ...booking,
+      court: { id: venue.courts[0]!.id, name: 'Sân 1', sport: venue.courts[0]!.sport },
+      startAt: `${date}T11:00:00.000Z`,
+      endAt: `${date}T12:00:00.000Z`,
+    },
+  ];
   await page.goBack();
   const bar = page.getByRole('region', { name: 'Đặt sân' });
-  await expect(bar).toContainText('18:00–19:00 ở Sân 1 không còn trống');
-  await expect(bar.getByRole('link', { name: /xem Đơn của tôi/ })).toBeVisible();
+  await expect(bar).toContainText('Bạn đang giữ giờ này');
+  await expect(bar.getByRole('link', { name: 'Thanh toán tiếp' })).toHaveAttribute(
+    'href',
+    `/checkout/${booking.id}`,
+  );
 });
 
 test('the hold counts down by the server clock and ends on its own', async ({ page }) => {

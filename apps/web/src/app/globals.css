@@ -190,3 +190,9 @@
   outline-offset: -2px;
   box-shadow: inset 0 0 0 4px var(--cb-line);
 }
+
+/* Keeps the focus out from under what sticks to an edge of the screen, see useRoomForBar */
+main :where(a, button, input, select, textarea, summary, [tabindex]):not([data-sticky-bar] *) {
+  scroll-margin-top: var(--room-top, 0px);
+  scroll-margin-bottom: var(--room-bottom, 0px);
+}

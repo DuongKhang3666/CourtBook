@@ -166,7 +166,7 @@ export function SlotGrid({
                       onFocus={() => setFocusedKey(cell.key)}
                       className={cn(
                         // The scroll margin keeps a focused cell above the booking bar
-                        'type-numeric relative flex w-full scroll-mb-64 items-center justify-center focus-visible:z-20 aria-disabled:cursor-default',
+                        'type-numeric relative flex w-full items-center justify-center focus-visible:z-20 aria-disabled:cursor-default',
                         cell.className,
                       )}
                     >

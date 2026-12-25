@@ -13,10 +13,13 @@ export function GridLegend({
   sports,
   states,
   hasPeak,
+  priceNote = true,
 }: {
   sports: Sport[];
   states: Set<CellState>;
   hasPeak: boolean;
+  /** Left out where the price of a cell is explained elsewhere */
+  priceNote?: boolean;
 }) {
   const items = [
     ...sportSchema.options
@@ -34,7 +37,7 @@ export function GridLegend({
 
   return (
     <div className="type-caption flex flex-col gap-1">
-      <p>Giá trong ô là giá mỗi 30 phút.</p>
+      {priceNote && <p>Giá trong ô là giá mỗi 30 phút.</p>}
       <ul aria-label="Chú giải" className="flex flex-wrap gap-x-4 gap-y-1">
         {items.map(({ label, className }) => (
           <li key={label} className="flex items-center gap-1.5">

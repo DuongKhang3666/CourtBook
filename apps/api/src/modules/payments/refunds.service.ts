@@ -26,6 +26,7 @@ const refundInclude = {
       user: { select: { id: true, fullName: true, email: true, phone: true } },
     },
   },
+  refundedBy: { select: { fullName: true } },
 } satisfies Prisma.PaymentInclude;
 
 type RefundRow = Prisma.PaymentGetPayload<{ include: typeof refundInclude }>;
@@ -38,6 +39,7 @@ function toAdminRefund({ id, booking, ...payment }: RefundRow): AdminRefund {
     status: payment.status as RefundStatus, // both queries below only return these two
     paidAt: payment.paidAt?.toISOString() ?? null,
     refundedAt: payment.refundedAt?.toISOString() ?? null,
+    refundedBy: payment.refundedBy?.fullName ?? null,
     booking: {
       ...bookingFields,
       startAt: booking.startAt.toISOString(),

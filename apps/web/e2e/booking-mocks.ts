@@ -142,6 +142,7 @@ export function fakeBooking(overrides: Partial<Booking> = {}): Booking {
     note: null,
     cancelledAt: null,
     cancelReason: null,
+    cancelledBy: null,
     createdAt: new Date().toISOString(),
     venue: {
       id: randomUUID(),

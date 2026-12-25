@@ -94,6 +94,33 @@ it.each([
   expect(schema.safeParse({ from, to: tooLong }).success).toBe(false);
 });
 
+describe.each([
+  ['calendar', calendarQuerySchema],
+  ['report', reportSummaryQuerySchema],
+])('%s with a wrong date', (_name, schema) => {
+  const day = '2026-12-24';
+
+  it.each(['', 'x', '24/12/2026', '2026-02-30', '1999-12-31'])(
+    '%j is the only problem',
+    (wrong) => {
+      const pathsOf = (range: object) => [
+        ...new Set(schema.safeParse(range).error?.issues.map((issue) => issue.path.join('.'))),
+      ];
+      const messagesOf = (range: object) =>
+        schema.safeParse(range).error?.issues.map((issue) => issue.message) ?? [];
+
+      expect(pathsOf({ from: wrong, to: day })).toEqual(['from']);
+      expect(pathsOf({ from: day, to: wrong })).toEqual(['to']);
+      for (const range of [
+        { from: day, to: wrong },
+        { from: wrong, to: day },
+      ]) {
+        expect(messagesOf(range).join()).not.toMatch(/tối đa|không được trước/);
+      }
+    },
+  );
+});
+
 it('rejecting a venue requires a reason', () => {
   expect(rejectVenueRequestSchema.safeParse({ reason: '  ' }).success).toBe(false);
 });

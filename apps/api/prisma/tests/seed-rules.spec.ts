@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildBookings } from '../seed/bookings';
-import { ACTIVE_VENUES, CUSTOMERS, VENUES } from '../seed/demo-data';
+import { ACTIVE_VENUES, ADMIN, CUSTOMERS, VENUES } from '../seed/demo-data';
 import { depositOf, priceOf, refundPercentOf } from '../seed/rules';
 import { checkTarget } from '../seed/safety';
 
@@ -146,6 +146,10 @@ describe('bookings, with every fifth day of a year as "today"', () => {
       else check(!['COMPLETED', 'NO_SHOW'].includes(status), 'upcoming status');
       check((status === 'CANCELLED') === (cancelledAt !== null), 'cancel time');
       if (cancelledAt) check(cancelledAt >= createdAt && cancelledAt < startAt, 'cancel order');
+      const isOwnerReason = booking.cancelReason?.startsWith('Sân bị dột') ?? false;
+      const byOwner = source !== 'ONLINE' || isOwnerReason;
+      const canceller = byOwner ? venue.ownerId : booking.userId;
+      check(booking.cancelledById === (cancelledAt ? canceller : null), 'who cancelled');
 
       // Payments
       const attempts = paymentsOf(booking.id) ?? [];
@@ -163,6 +167,7 @@ describe('bookings, with every fifth day of a year as "today"', () => {
           'paid time',
         );
         check((payment.status === 'REFUNDED') === (payment.refundedAt !== null), 'refund time');
+        check(payment.refundedById === (payment.refundedAt ? ADMIN.id : null), 'who refunded');
         if (payment.refundedAt) check(payment.refundedAt > payment.paidAt!, 'refund order');
         check(payment.refundAmount > 0 === payment.status.startsWith('REFUND'), 'refund amount');
       }
@@ -192,7 +197,6 @@ describe('bookings, with every fifth day of a year as "today"', () => {
       }
       if (cancelledAt) {
         const hours = (startAt.getTime() - cancelledAt.getTime()) / HOUR;
-        const byOwner = booking.cancelReason?.startsWith('Sân bị dột') ?? false;
         const expected = byOwner || hours >= 24 ? 100 : hours >= 6 ? 50 : 0;
         check(refundable * 100 === booking.depositAmount * paid.length * expected, 'refund');
         check(paid.length === 1 || cancelledAt < booking.holdExpiresAt!, 'unpaid cancel');

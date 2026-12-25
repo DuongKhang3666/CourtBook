@@ -85,6 +85,9 @@ export const brokenRules = (prisma: PrismaClient) => prisma.$queryRaw<
   SELECT 'paid_at does not fit the status', code FROM paid
   WHERE (paid_at IS NOT NULL) <> (status IN ('SUCCESS', 'REFUND_PENDING', 'REFUNDED'))
   UNION ALL
+  SELECT 'refunded_at does not fit the status', code FROM paid
+  WHERE (refunded_at IS NOT NULL) <> (status = 'REFUNDED')
+  UNION ALL
   SELECT 'a payment that is not the deposit', code FROM paid WHERE amount <> deposit_amount
   UNION ALL
   SELECT 'a refund for nothing', code FROM paid

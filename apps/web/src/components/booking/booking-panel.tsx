@@ -3,7 +3,6 @@
 // Date, grid and booking bar of one venue. The chosen date, court and time live in the URL
 // (spec 12.4), so they survive a reload and the trip through the login page.
 import type { CreateBookingRequest, VenueDetail } from '@courtbook/shared';
-import { Tabs } from '@base-ui/react/tabs';
 import { Check, Phone } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -47,8 +46,8 @@ import {
 } from '@/lib/format';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { useNow } from '@/lib/use-now';
-import { SPORT_BACKGROUNDS } from '@/lib/venues/sports';
 import { BookingBar } from './booking-bar';
+import { CourtTabs } from './court-tabs';
 import { CourtRowsGrid, HourRowsGrid } from './booking-grid';
 import { GridLegend } from './legend';
 
@@ -362,9 +361,25 @@ export function BookingPanel({
           ) : (
             activeCourt && (
               <CourtTabs
-                courts={courts}
-                active={activeCourt}
-                selection={selection}
+                courts={courts.map((court) => ({
+                  id: court.id,
+                  name: court.name,
+                  sport: court.sport,
+                  note: (
+                    <>
+                      {selection?.courtId === court.id && (
+                        <>
+                          <Check aria-hidden="true" className="size-4 shrink-0" strokeWidth={2} />
+                          <span className="sr-only">(đang chọn giờ)</span>
+                        </>
+                      )}
+                      {!hasFreeCell(court) && (
+                        <span className="type-caption font-normal">(kín)</span>
+                      )}
+                    </>
+                  ),
+                }))}
+                activeId={activeCourt.id}
                 onChange={(courtId) => {
                   setTab(courtId);
                   setNotice(null);
@@ -445,51 +460,6 @@ const focusGrid = () =>
   document.querySelector<HTMLElement>('[data-slot-cell][tabindex="0"]')?.focus();
 
 /** On a phone one court is shown at a time (spec 12.3). */
-function CourtTabs({
-  courts,
-  active,
-  selection,
-  onChange,
-  children,
-}: {
-  courts: CourtCells[];
-  active: CourtCells;
-  selection: Selection | null;
-  onChange: (courtId: string) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <Tabs.Root value={active.id} onValueChange={onChange} className="flex flex-col gap-3">
-      <Tabs.List aria-label="Chọn sân" className="flex flex-wrap gap-1">
-        {courts.map((court) => (
-          <Tabs.Tab
-            key={court.id}
-            value={court.id}
-            className="flex min-h-11 max-w-full min-w-20 items-center justify-center gap-1.5 rounded-lg border-2 border-court-cover bg-card px-3 py-1 font-medium wrap-anywhere data-active:border-ink data-active:bg-ball"
-          >
-            <span
-              aria-hidden="true"
-              className={`size-3 shrink-0 ${SPORT_BACKGROUNDS[court.sport]}`}
-            />
-            {court.name}
-            {selection?.courtId === court.id && (
-              <>
-                <Check aria-hidden="true" className="size-4 shrink-0" strokeWidth={2} />
-                <span className="sr-only">(đang chọn giờ)</span>
-              </>
-            )}
-            {!hasFreeCell(court) && <span className="type-caption font-normal">(kín)</span>}
-          </Tabs.Tab>
-        ))}
-      </Tabs.List>
-      {/* Not a Tab stop of its own: the grid inside is, and Tab should go straight to it */}
-      <Tabs.Panel value={active.id} tabIndex={-1} className="flex flex-col gap-2">
-        {children}
-      </Tabs.Panel>
-    </Tabs.Root>
-  );
-}
-
 function HourRows({
   court,
   others,

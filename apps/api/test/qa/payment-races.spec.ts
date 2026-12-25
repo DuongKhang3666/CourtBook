@@ -112,7 +112,7 @@ const pay = (payment: { txnRef: string; amount: number }, server: number) =>
     return body.RspCode as string;
   });
 
-/** VNPay reports that it did not succeed, or that it was paid but looks like fraud. */
+/** VNPay reports a failure (24), or that it was paid but looks like fraud (07, or 00 with 07). */
 const reportAs = (vnpCode: '24' | '07' | '00', txnRef: string, server: number) =>
   sendIpn(
     servers[server % 2]!,

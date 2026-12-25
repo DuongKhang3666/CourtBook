@@ -37,7 +37,8 @@ afterAll(async () => {
 });
 
 const REPORTS = {
-  failed: { vnpCode: '24', vnpStatus: '02' },
+  // A status of 07 alone says nothing about the money, so this is still a failure
+  failed: { vnpCode: '24', vnpStatus: '07' },
   paid: { vnpCode: '00', vnpStatus: '00' },
   '07': { vnpCode: '07', vnpStatus: '07' },
   '00+07': { vnpCode: '00', vnpStatus: '07' },

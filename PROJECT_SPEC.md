@@ -565,7 +565,7 @@ Tìm sân ─> Chi tiết và lưới giờ ─> Giữ chỗ ─> Thanh toán VN
 
 | Tình huống | Hiển thị | Nút |
 |---|---|---|
-| Đang chờ IPN | "Đang xác nhận thanh toán. Bạn chưa cần trả lại." | Không có |
+| Đang chờ IPN | "Đang xác nhận thanh toán. Bạn chưa cần thanh toán lại." | Không có |
 | Quá 30 giây | "VNPay chưa gửi kết quả. Đơn sẽ tự cập nhật trong Đơn của tôi." | Kiểm tra lại |
 | `CONFIRMED` | "Đã đặt sân", kèm mã đơn, giờ, địa chỉ | Xem đơn |
 | Thất bại, còn giữ chỗ | "Thanh toán chưa thành công. Chỗ được giữ đến 18:42." | Thanh toán lại |

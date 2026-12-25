@@ -52,3 +52,15 @@ export function venuesTitle({ sport, district }: VenueFilters) {
   const what = sport ? `Sân ${SPORT_LABELS[sport].toLowerCase()}` : 'Sân cầu lông và pickleball';
   return district ? `${what} tại ${district}` : what;
 }
+
+/**
+ * The filter knows districts by name only, so two cities can answer to one. Says so when the
+ * venues on screen show it.
+ */
+export function sharedDistrictNote(district: string | undefined, venues: { city: string }[]) {
+  const cities = [...new Set(venues.map((venue) => venue.city))].sort((a, b) =>
+    a.localeCompare(b, 'vi'),
+  );
+  if (!district || cities.length < 2) return null;
+  return `Có ${district} ở nhiều thành phố (${cities.join(', ')}). Xem thành phố ghi trên từng cơ sở.`;
+}

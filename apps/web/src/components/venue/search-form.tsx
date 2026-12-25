@@ -6,18 +6,9 @@ import { useEffect, useRef, useTransition } from 'react';
 import { SubmitButton } from '@/components/form/submit-button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { bookableDates } from '@/lib/booking/dates';
-import { dayAndMonth, formatDate } from '@/lib/format';
 import { parseVenueFilters, venuesHref, type VenueFilters } from '@/lib/venues/filters';
 import { SPORT_LABELS } from '@/lib/venues/sports';
-
-// Short, so that it fits in half the width of a 360px phone
-const dateLabel = (date: string, index: number) =>
-  index === 0
-    ? `Nay ${dayAndMonth(date)}`
-    : index === 1
-      ? `Mai ${dayAndMonth(date)}`
-      : formatDate(date);
+import { DateSelect } from './date-select';
 
 /**
  * Sends the visitor to /venues with the filters in the URL. It is an ordinary GET form, so it also
@@ -30,6 +21,7 @@ export function SearchForm({
   withName = false,
   districtId,
   districtField,
+  dateField,
 }: {
   today: string;
   filters: Partial<VenueFilters>;
@@ -39,6 +31,8 @@ export function SearchForm({
   districtId: string;
   /** A Server Component, because the districts come from the API */
   districtField: React.ReactNode;
+  /** A date box that chooses its own day (the home page). `filters.date` is then not used */
+  dateField?: React.ReactNode;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -50,15 +44,17 @@ export function SearchForm({
   // The inputs are uncontrolled, so after Back or "clear filters" they are set from the URL here.
   // Rebuilding the form instead would throw away the keyboard focus after every search.
   const { q = '', sport = '', district = '', date = '' } = filters;
+  const ownDate = dateField !== undefined;
   useEffect(() => {
-    for (const [name, value] of Object.entries({ q, sport, district, date })) {
+    const kept = { q, sport, district, ...(!ownDate && { date }) };
+    for (const [name, value] of Object.entries(kept)) {
       const field = form.current?.elements.namedItem(name);
       if (field && !editedWhilePending.current.has(name)) {
         (field as HTMLInputElement | HTMLSelectElement).value = value;
       }
     }
     editedWhilePending.current.clear();
-  }, [q, sport, district, date]);
+  }, [q, sport, district, date, ownDate]);
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,14 +108,7 @@ export function SearchForm({
         </Select>
       </Field>
       <Field label="Ngày" htmlFor="search-date">
-        <Select id="search-date" name="date" defaultValue={date}>
-          <option value="">Mọi ngày</option>
-          {bookableDates(today).map((date, index) => (
-            <option key={date} value={date}>
-              {dateLabel(date, index)}
-            </option>
-          ))}
-        </Select>
+        {dateField ?? <DateSelect today={today} selected={date} />}
       </Field>
       <div className={`col-span-2 ${withName ? 'md:col-span-4 lg:col-span-1' : 'md:col-span-1'}`}>
         <SubmitButton pending={pending} pendingLabel="Đang tìm…">

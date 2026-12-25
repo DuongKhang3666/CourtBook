@@ -143,8 +143,14 @@ export function buildCells({
       } else if (isRunStart) {
         content = (
           <RunLabel length={run.length}>
-            {/* Its own background, so the stripes do not run through the words */}
-            <span className={cn('px-0.5', slot.state === 'BOOKED' && 'bg-court-cover text-ink')}>
+            {/* Its own background, so neither stripes nor grid lines run through the words */}
+            <span
+              className={cn(
+                'px-0.5',
+                slot.state === 'BOOKED' || slot.state === 'HELD' ? 'bg-court-cover' : 'bg-ground',
+                slot.state === 'BOOKED' && 'text-ink',
+              )}
+            >
               {STATE_TEXT[slot.state as Exclude<CellState, 'AVAILABLE'>]}
             </span>
           </RunLabel>
@@ -159,7 +165,7 @@ export function buildCells({
         key: `${court.id}:${minute}`,
         label: `${court.name}, ${formatMinute(minute)} đến ${formatMinute(minute + SLOT_MINUTES)}, ${
           selected ? 'đang chọn' : SPOKEN[slot.state]
-        }${price}${isPeak && price ? ', giá cao điểm' : ''}`,
+        }${selected && isRunStart && run === labelled ? ` ${formatTimeRangeOfDay(selection!.startMinute, selection!.endMinute)}` : ''}${price}${isPeak && price ? ', giá cao điểm' : ''}`,
         content,
         selected,
         disabled: slot.state !== 'AVAILABLE',

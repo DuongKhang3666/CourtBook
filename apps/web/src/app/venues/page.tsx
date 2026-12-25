@@ -15,6 +15,7 @@ import type { SearchParams } from '@/lib/search-params';
 import {
   hasFilters,
   parseVenueFilters,
+  sharedDistrictNote,
   venuesHref,
   venuesTitle,
   type VenueFilters,
@@ -81,6 +82,7 @@ async function Results({ filters, today }: { filters: VenueFilters; today: strin
 
   const { items, total } = result.data;
   const { date, page } = filters;
+  const districtNote = sharedDistrictNote(filters.district, items);
 
   return (
     <section aria-labelledby="results" className="flex flex-col gap-3">
@@ -100,6 +102,7 @@ async function Results({ filters, today }: { filters: VenueFilters; today: strin
           Chọn ngày ở trên để xem giờ còn trống của từng cơ sở.
         </p>
       )}
+      {districtNote && <p className="type-caption wrap-anywhere">{districtNote}</p>}
       {total === 0 ? (
         <NoResults filters={filters} />
       ) : items.length === 0 ? (

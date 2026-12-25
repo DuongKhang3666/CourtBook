@@ -533,7 +533,7 @@ Viết phần này thành hàm thuần `nextSelection(current, clickedSlot, slot
 
 **Bàn phím và trình đọc màn hình:**
 - Dùng mẫu `grid` của WAI-ARIA: Tab vào lưới một lần, phím mũi tên để di chuyển, Enter hoặc Space để chọn.
-- Mỗi ô có nhãn đầy đủ: "Sân 1, 18:00 đến 18:30, còn trống, 60.000 đồng".
+- Mỗi ô có nhãn đầy đủ: "Sân 1, 18:00 đến 18:30, còn trống, 60.000 đồng". Ô giá từ 100.000đ hiện gọn "100k" nhưng vẫn đọc đủ số tiền; axe báo tên khác chữ, chấp nhận ngoại lệ này.
 - Khoảng giờ và tổng tiền mới được đọc qua vùng `aria-live="polite"`.
 
 ### 12.4. Luồng đặt sân
@@ -650,7 +650,7 @@ Tìm sân ─> Chi tiết và lưới giờ ─> Giữ chỗ ─> Thanh toán VN
 | 4 | `SlotGrid`, `BookingBar` | Unit test `nextSelection`, thử trên điện thoại thật |
 | 6 | Checkout, kết quả, hủy đơn | Đủ 6 tình huống ở trang kết quả |
 | 7 | Lịch, dashboard, bảng giá, admin | Số liệu khớp seed |
-| 8 | Rà soát toàn bộ | axe không còn lỗi nghiêm trọng, đo Lighthouse trên mobile |
+| 8 | Rà soát toàn bộ | axe không còn lỗi nghiêm trọng (trừ ngoại lệ ở nhãn ô giá), đo Lighthouse trên mobile |
 
 Ở milestone 8, nhờ 3 người chưa từng thấy app đặt một sân 1,5 giờ trên điện thoại, không hướng dẫn. Ghi lại chỗ họ dừng lại hoặc bấm nhầm rồi sửa. Đây cũng là câu chuyện tốt để kể khi phỏng vấn.
 

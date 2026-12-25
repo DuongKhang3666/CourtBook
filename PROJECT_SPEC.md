@@ -154,7 +154,7 @@ COMPLETED ─ khách không đến, chưa quá 24 giờ sau trận ─> NO_SHOW
 | `courts` | id, venue_id, name, sport, is_active |
 | `price_rules` | id, court_id, day_type, start_minute, end_minute, price_per_hour |
 | `bookings` | xem SQL bên dưới; thêm code (unique), deposit_amount, customer_name, customer_phone, note, cancelled_at, cancelled_by, cancel_reason, created_by, created_at, updated_at |
-| `payments` | id, booking_id, txn_ref (unique), amount, status, provider_txn_no, response_code, refund_amount, paid_at, refunded_at, refunded_by |
+| `payments` | id, booking_id, txn_ref (unique), amount, status, provider_txn_no, response_code, transaction_status, refund_amount, paid_at, refunded_at, refunded_by |
 | `payment_events` | id, payment_id (nullable), raw_payload (jsonb), signature_valid, result_code, received_at |
 | `reviews` (làm sau) | id, booking_id (unique), user_id, venue_id, rating 1–5, comment |
 

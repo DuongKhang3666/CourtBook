@@ -137,7 +137,11 @@ export function OwnerBookingPanel({
         onConfirm={() => void once(() => run('cancel'))}
         fields={
           !block && (
-            <Field label="Lý do (không bắt buộc)" hint="Khách xem được lý do này.">
+            <Field
+              label="Lý do (không bắt buộc)"
+              // Somebody at the counter has no account to read it in
+              hint={booking.source === 'ONLINE' ? 'Khách xem được lý do này.' : undefined}
+            >
               {(field) => (
                 <Textarea
                   {...field}

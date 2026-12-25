@@ -75,7 +75,13 @@ describe('the refund', () => {
     const response = await cancelBefore(created.booking, msBefore);
 
     expect(response.status).toBe(200);
-    expect(response.body).toMatchObject({ status: 'CANCELLED', cancellation: null });
+    expect(response.body).toMatchObject({
+      status: 'CANCELLED',
+      cancelledBy: 'CUSTOMER',
+      cancellation: null,
+    });
+    const row = await prisma.booking.findUniqueOrThrow({ where: { id: created.booking.id } });
+    expect(row.cancelledById).toBe(customer.id);
     expect(response.body.payments).toEqual([
       expect.objectContaining({
         status: refundAmount > 0 ? 'REFUND_PENDING' : 'SUCCESS',
@@ -91,6 +97,7 @@ describe('the refund', () => {
     const cookie = await cookieFor(app, customer.id);
     const before = await api(app, cookie).get(`bookings/${booking.id}`);
     expect(before.body.cancellation).toEqual({ refundPercent: 50, refundAmount: 24_000 });
+    expect(before.body.cancelledBy).toBeNull();
     const after = await cancel(booking.id, undefined, cookie);
     expect(after.body.payments[0].refundAmount).toBe(24_000);
   });

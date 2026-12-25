@@ -1,6 +1,6 @@
-import type { Booking, OwnerBooking } from '@courtbook/shared';
+import type { Booking, OwnerBooking, QuoteResponse } from '@courtbook/shared';
 import type { Booking as BookingTableRow, Prisma } from '../../generated/prisma/client';
-import { cancellationAt, statusAt } from './booking-rules';
+import { cancellationAt, type priceBooking, statusAt } from './booking-rules';
 
 export const bookingInclude = {
   court: {
@@ -72,3 +72,13 @@ export function toOwnerBooking(row: BookingTableRow, now: Date): OwnerBooking {
     payAtVenueAmount: row.totalAmount - row.depositAmount,
   };
 }
+
+export const toQuote = (
+  courtId: string,
+  price: ReturnType<typeof priceBooking>,
+): QuoteResponse => ({
+  ...price,
+  courtId,
+  startAt: price.startAt.toISOString(),
+  endAt: price.endAt.toISOString(),
+});

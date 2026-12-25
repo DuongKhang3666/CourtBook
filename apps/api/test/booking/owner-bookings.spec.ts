@@ -171,7 +171,115 @@ describe('a block', () => {
   });
 });
 
-// The rules of section 4 about time are the same for both
+describe('the time', () => {
+  /** Stops the clock at this moment of tomorrow and signs the owner in. */
+  const at = (minute: number, ms = 0) => {
+    freezeTime(new Date(instantOf(tomorrow, minute).getTime() + ms));
+    return cookieFor(app, owner.id);
+  };
+
+  // They often come first and are written down when they are already playing
+  it('of a walk-in only has to end in the future, and costs the full price', async () => {
+    let cookie = await at(1200);
+    expect((await walkIn({}, cookie)).body.code).toBe('TIME_IN_PAST');
+    expect((await walkIn({ date: dateIn(-1) }, cookie)).body.code).toBe('TIME_IN_PAST');
+    cookie = await at(1200, -1);
+    const response = await walkIn({}, cookie);
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ status: 'CONFIRMED', totalAmount: 260_000 });
+  });
+
+  it('of a walk-in is at most 14 days ahead', async () => {
+    expect((await walkIn({ date: dateIn(15) })).body.code).toBe('TOO_FAR_AHEAD');
+    expect((await walkIn({ date: dateIn(14) })).status).toBe(201);
+  });
+
+  it('of a block has to start in the future', async () => {
+    let cookie = await at(1080);
+    expect((await block({}, cookie)).body.code).toBe('TIME_IN_PAST');
+    cookie = await at(1080, -1);
+    expect((await block({}, cookie)).status).toBe(201);
+  });
+
+  it('of a block is at most 90 days ahead, and customers find those hours taken', async () => {
+    expect((await block({ date: dateIn(91) })).body.code).toBe('TOO_FAR_AHEAD');
+    const date = dateIn(90);
+    expect((await block({ date })).status).toBe(201);
+    const freeHour = { courtId, date, startMinute: 1020, endMinute: 1080 };
+    expect((await book(app, customer, freeHour)).body.code).toBe('TOO_FAR_AHEAD');
+
+    // 14 days before it, customers can book that day
+    freezeTime(instantOf(dateIn(76), 600));
+    expect(dateIn(14)).toBe(date);
+    const cookie = await cookieFor(app, customer.id);
+    const grid = await api(app).get(`venues/${venue.id}/availability`).query({ date }).expect(200);
+    const { slots } = grid.body.courts[0];
+    expect(
+      slots
+        .filter(({ status }: { status: string }) => status !== 'AVAILABLE')
+        .map(({ startMinute }: { startMinute: number }) => startMinute),
+    ).toEqual([1080, 1110, 1140, 1170]);
+    const answer = await book(app, { ...customer, cookie }, { ...range, courtId, date });
+    expect(answer.body.code).toBe('SLOT_TAKEN');
+  });
+
+  it('of a customer still has to start in the future', async () => {
+    await at(1080);
+    const cookie = await cookieFor(app, customer.id);
+    const request = { ...range, courtId };
+    expect((await api(app).post('bookings/quote').send(request)).body.code).toBe('TIME_IN_PAST');
+    const answer = await book(app, { ...customer, cookie }, request);
+    expect(answer.body.code).toBe('TIME_IN_PAST');
+  });
+});
+
+describe('the price of a walk-in', () => {
+  const quote = (body: object = {}, cookie = owner.cookie, court = courtId) =>
+    api(app, cookie)
+      .post(`owner/courts/${court}/walk-ins/quote`)
+      .send({ ...range, ...body });
+
+  it('is known before, also when the game has started', async () => {
+    freezeTime(instantOf(tomorrow, 1085));
+    const cookie = await cookieFor(app, owner.id);
+    const response = await quote({}, cookie);
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      courtId,
+      startAt: instantOf(tomorrow, 1080).toISOString(),
+      endAt: instantOf(tomorrow, 1200).toISOString(),
+      slots: [
+        { startMinute: 1080, price: 50_000 },
+        { startMinute: 1110, price: 50_000 },
+        { startMinute: 1140, price: 80_000 },
+        { startMinute: 1170, price: 80_000 },
+      ],
+      totalAmount: 260_000,
+      depositAmount: 0,
+      payAtVenueAmount: 260_000,
+    });
+    expect(await prisma.booking.count()).toBe(0);
+    expect((await walkIn({}, cookie)).body.totalAmount).toBe(260_000);
+  });
+
+  it('is refused for the same reasons as the walk-in', async () => {
+    expect((await quote({ date: dateIn(-1) })).body.code).toBe('TIME_IN_PAST');
+    expect((await quote({ date: dateIn(15) })).body.code).toBe('TOO_FAR_AHEAD');
+    expect((await quote({ endMinute: 1290 })).body.code).toBe('OUTSIDE_OPENING_HOURS');
+    expect((await quote({ endMinute: 1110 })).body.code).toBe('VALIDATION_ERROR');
+    await prisma.priceRule.deleteMany({ where: { courtId, startMinute: 1140 } });
+    expect((await quote()).body.code).toBe('PRICE_NOT_SET');
+    await prisma.court.update({ where: { id: courtId }, data: { isActive: false } });
+    expect((await quote()).body.code).toBe('COURT_UNAVAILABLE');
+  });
+
+  it('is only for the owner of the court', async () => {
+    expect((await quote({}, otherOwner.cookie)).status).toBe(404);
+    expect((await quote({}, customer.cookie)).status).toBe(403);
+    expect((await quote({}, '')).status).toBe(401);
+  });
+});
+
 describe.each([
   ['walk-in', walkIn],
   ['block', block],
@@ -182,16 +290,6 @@ describe.each([
     expect(response.body.code).toBe(code);
     expect(await prisma.booking.count()).toBe(0);
   };
-
-  it('starts in the future, up to 14 days ahead', async () => {
-    freezeTime(instantOf(tomorrow, 1080));
-    const cookie = await cookieFor(app, owner.id);
-    await expectRefused({}, 'TIME_IN_PAST', cookie);
-    await expectRefused({ date: dateIn(-1) }, 'TIME_IN_PAST', cookie);
-    await expectRefused({ date: dateIn(15) }, 'TOO_FAR_AHEAD', cookie);
-    expect((await create({ startMinute: 1110 }, cookie)).status).toBe(201);
-    expect((await create({ date: dateIn(14) }, cookie)).status).toBe(201);
-  });
 
   it('stays within the opening hours', async () => {
     await expectRefused({ startMinute: 990, endMinute: 1080 }, 'OUTSIDE_OPENING_HOURS');
@@ -383,7 +481,17 @@ describe('cancelling by the owner', () => {
         reason: 'Sân bị dột.',
       });
       expect(response.status).toBe(200);
-      expect(response.body).toMatchObject({ status: 'CANCELLED', cancelReason: 'Sân bị dột.' });
+      expect(response.body).toMatchObject({
+        status: 'CANCELLED',
+        cancelReason: 'Sân bị dột.',
+        cancelledBy: 'OWNER',
+      });
+      const row = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+      expect(row).toMatchObject({ cancelledById: owner.id, cancelledAt: expect.any(Date) });
+      // The customer learns which side it was, but not who
+      const seen = await api(app, await cookieFor(app, customer.id)).get(`bookings/${booking.id}`);
+      expect(seen.body.cancelledBy).toBe('OWNER');
+      expect(JSON.stringify(seen.body)).not.toContain(owner.id);
       expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({
         status: 'REFUND_PENDING',
         amount: 30_000,
@@ -398,7 +506,7 @@ describe('cancelling by the owner', () => {
   ])('frees the hours of a %s', async (_name, create) => {
     const { id } = (await create().expect(201)).body as OwnerBooking;
     const { body } = await cancel(id).expect(200);
-    expect(body).toMatchObject({ status: 'CANCELLED', payments: [] });
+    expect(body).toMatchObject({ status: 'CANCELLED', cancelledBy: 'OWNER', payments: [] });
     expect((await calendar()).bookings).toEqual([]);
     expect((await book(app, customer, { courtId, ...range })).status).toBe(201);
   });
@@ -428,7 +536,10 @@ describe('cancelling by the owner', () => {
     const payment = await addPayment(app, booking, { status: 'SUCCESS', paidAt: new Date() });
     freezeTime(new Date(booking.startAt.getTime() - 7 * HOUR));
     await cancel(booking.id, await cookieFor(app, customer.id)).expect(200);
-    await cancel(booking.id, await cookieFor(app, owner.id)).expect(200);
+    const { body } = await cancel(booking.id, await cookieFor(app, owner.id)).expect(200);
+    expect(body.cancelledBy).toBe('CUSTOMER');
+    const row = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    expect(row.cancelledById).toBe(customer.id);
     expect(await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).toMatchObject({
       status: 'REFUND_PENDING',
       refundAmount: 15_000,

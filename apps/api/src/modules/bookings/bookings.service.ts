@@ -31,7 +31,7 @@ import {
   lockCourt,
   lockUser,
 } from './booking-transaction';
-import { bookingInclude, toBooking } from './booking.mapper';
+import { bookingInclude, toBooking, toQuote } from './booking.mapper';
 
 @Injectable()
 export class BookingsService {
@@ -43,13 +43,7 @@ export class BookingsService {
    */
   async quote({ courtId, ...range }: QuoteRequest, now = new Date()): Promise<QuoteResponse> {
     const court = await this.findOpenCourt(this.prisma, courtId);
-    const price = priceBooking(court, range, now);
-    return {
-      ...price,
-      courtId,
-      startAt: price.startAt.toISOString(),
-      endAt: price.endAt.toISOString(),
-    };
+    return toQuote(courtId, priceBooking(court, range, BookingSource.ONLINE, now));
   }
 
   /** Holds a slot for 10 minutes (section 6.1 of the spec). */
@@ -98,7 +92,7 @@ export class BookingsService {
     if (sameHold) return toBooking(sameHold, now);
 
     const court = await this.findOpenCourt(tx, courtId);
-    const { totalAmount, depositAmount } = priceBooking(court, range, now);
+    const { totalAmount, depositAmount } = priceBooking(court, range, BookingSource.ONLINE, now);
     if (holds.length >= MAX_PENDING_BOOKINGS) throw refused('PENDING_LIMIT_REACHED');
 
     await expireOverdueHolds(tx, { courtId, startAt, endAt }, now);
@@ -218,6 +212,7 @@ export class BookingsService {
         data: {
           status: BookingStatus.CANCELLED,
           cancelledAt: now,
+          cancelledById: user.id,
           cancelReason: reason || null,
         },
         include: bookingInclude,

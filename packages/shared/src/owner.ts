@@ -216,6 +216,16 @@ export const createWalkInRequestSchema = dayRangeSchema
   .refine(isBookingLengthValid, bookingLengthError);
 export type CreateWalkInRequest = z.infer<typeof createWalkInRequestSchema>;
 
+/**
+ * POST /owner/courts/:id/walk-ins/quote answers with a `quoteResponseSchema` without a deposit.
+ * POST /bookings/quote is for customers, and refuses a game that has started.
+ */
+export const walkInQuoteRequestSchema = dayRangeSchema.refine(
+  isBookingLengthValid,
+  bookingLengthError,
+);
+export type WalkInQuoteRequest = z.infer<typeof walkInQuoteRequestSchema>;
+
 /** POST /owner/courts/:id/blocks. The 1-4 hour limit is for bookings, repairs can take all day. */
 export const createBlockRequestSchema = dayRangeSchema
   .extend({ note: noteSchema.optional() })

@@ -221,6 +221,98 @@ describe('while somebody else is working on the court', () => {
   });
 });
 
+// VNPay said "failed" first, and now it says that the money was taken
+describe('a payment that failed before', () => {
+  const failed = async (overrides: Parameters<typeof unpaid>[0] = {}) => {
+    const created = await unpaid(overrides);
+    await prisma.payment.update({
+      where: { id: created.payment.id },
+      data: { status: 'FAILED', responseCode: '24' },
+    });
+    return created;
+  };
+  const isOver = { status: 'EXPIRED', holdExpiresAt: new Date(0) } as const;
+  /** Gives one side a head start in the first rounds and the other side in the last ones. */
+  const race = <A, B>(number: number, a: () => PromiseLike<A>, b: () => PromiseLike<B>) =>
+    Promise.all([
+      sleep(Math.max(0, number - 7) * 5).then(a),
+      sleep(Math.max(0, 7 - number) * 5).then(b),
+    ]);
+  const failure = (txnRef: string, server = app) =>
+    callIpn(server, signedQuery({ vnp_TxnRef: txnRef, vnp_ResponseCode: '24' }));
+
+  it('is processed once, also when the old failure comes again', () =>
+    repeat(async () => {
+      const { booking, payment } = await failed();
+      const answers = await Promise.all([
+        ...[app, secondApp, app].map((server) => ipn(payment.txnRef, server)),
+        ...[app, secondApp].map((server) => failure(payment.txnRef, server)),
+      ]);
+      expect(answers.slice(0, 3).map(codeOf).sort()).toEqual(['00', '02', '02']);
+      expect(answers.slice(3).map(codeOf)).toEqual(['02', '02']);
+      expect(await stateOf(booking.id)).toEqual(['CONFIRMED', 'SUCCESS 0']);
+    }));
+
+  it('is refunded in full when the customer cancels meanwhile', () =>
+    repeat(async (number) => {
+      const { booking, payment } = await failed();
+      const [answer, cancelled] = await race(
+        number,
+        () => ipn(payment.txnRef),
+        () => api(secondApp, customer.cookie).post(`bookings/${booking.id}/cancel`),
+      );
+      expect([codeOf(answer), cancelled.status]).toEqual(['00', 200]);
+      expect(await stateOf(booking.id)).toEqual(['CANCELLED', 'REFUND_PENDING 48000']);
+    }));
+
+  it('confirms the booking while the job ends its hold', () =>
+    repeat(async (number) => {
+      const { booking, payment } = await failed({ holdExpiresAt: new Date(Date.now() - 1) });
+      const [answer] = await race(
+        number,
+        () => ipn(payment.txnRef),
+        () => secondApp.get(BookingStatusJob).run(),
+      );
+      expect(codeOf(answer)).toBe('00');
+      expect(await stateOf(booking.id)).toEqual(['CONFIRMED', 'SUCCESS 0']);
+    }));
+
+  it('and another attempt never both pay for the booking', () =>
+    repeat(async (number) => {
+      const { booking, payment } = await failed(number % 2 ? isOver : {});
+      const second = await addPayment(app, booking);
+      const answers = await race(
+        number,
+        () => ipn(payment.txnRef),
+        () => ipn(second.txnRef, secondApp),
+      );
+      expect(answers.map(codeOf)).toEqual(['00', '00']);
+      const [status, ...payments] = await stateOf(booking.id);
+      expect(status).toBe('CONFIRMED');
+      expect(payments.sort()).toEqual(['REFUND_PENDING 48000', 'SUCCESS 0']);
+    }));
+
+  it('gets the slot, or its money back when the next customer was faster', async () => {
+    const winners: Record<string, number> = {};
+    await repeat(async (number) => {
+      const { booking, payment } = await failed(isOver);
+      const [answer, booked] = await race(
+        number,
+        () => ipn(payment.txnRef),
+        () => book(secondApp, rivals[0]!, range()),
+      );
+      expect(codeOf(answer)).toBe('00');
+      expect(await stateOf(booking.id)).toEqual(
+        booked.status === 201 ? ['EXPIRED', 'REFUND_PENDING 48000'] : ['CONFIRMED', 'SUCCESS 0'],
+      );
+      const winner = booked.status === 201 ? 'next customer' : 'late payment';
+      winners[winner] = (winners[winner] ?? 0) + 1;
+      await prisma.booking.updateMany({ data: { status: 'CANCELLED' } });
+    });
+    process.stdout.write(`failed payment against the next customer: ${JSON.stringify(winners)}\n`);
+  });
+});
+
 it('gives no payment link for a booking that is being cancelled', () =>
   repeat(async () => {
     const { booking } = await unpaid();

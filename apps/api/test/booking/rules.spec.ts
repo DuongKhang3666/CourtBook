@@ -144,7 +144,7 @@ describe('price of a booking', () => {
   const now = new Date('2027-01-15T10:00:00+07:00');
   const codeOf = (change: Partial<typeof range>, at = now) => {
     try {
-      priceBooking(court, { ...range, ...change }, at);
+      priceBooking(court, { ...range, ...change }, 'ONLINE', at);
       return 'accepted';
     } catch (error) {
       return (error as { code?: string }).code;
@@ -152,7 +152,7 @@ describe('price of a booking', () => {
   };
 
   it('adds up the slots and splits the total', () => {
-    expect(priceBooking(court, range, now)).toEqual({
+    expect(priceBooking(court, range, 'ONLINE', now)).toEqual({
       startAt: new Date('2027-01-15T17:30:00+07:00'),
       endAt: new Date('2027-01-15T19:00:00+07:00'),
       slots: [

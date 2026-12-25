@@ -113,12 +113,18 @@ export function buildOwnerCells({
           .filter(Boolean)
           .join(', ');
 
+        // A block of one half hour is narrow: a shorter word and less room around it
+        const narrow = along === 'row' && before === 0 && after === 0;
         const sourceLine = (
-          <span className="flex max-w-full items-center gap-1 font-semibold">
+          <span
+            className={cn(
+              'flex max-w-full items-center font-semibold',
+              narrow ? 'gap-0.5' : 'gap-1',
+            )}
+          >
             <Icon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={2} />
-            {/* A block of one half hour is too narrow for both words */}
             <span className="truncate">
-              {along === 'row' && booking.source === 'BLOCK' && after === 0 ? 'Khóa' : source}
+              {narrow && booking.source === 'BLOCK' ? 'Khóa' : source}
             </span>
           </span>
         );
@@ -126,7 +132,10 @@ export function buildOwnerCells({
           // One label over the whole block, cut off at its end
           content = (
             <span
-              className="pointer-events-none absolute inset-y-0 left-0 z-10 flex flex-col justify-center overflow-hidden px-1 text-left text-xs leading-4"
+              className={cn(
+                'pointer-events-none absolute inset-y-0 left-0 z-10 flex flex-col justify-center overflow-hidden text-left text-xs leading-4',
+                narrow ? 'px-px' : 'px-1',
+              )}
               style={{ width: `${(after + 1) * 100}%` }}
             >
               {sourceLine}

@@ -510,7 +510,10 @@ function Legend() {
     { label: 'Đã chơi', className: 'border-2 border-ink bg-court-cover' },
     { label: 'Đã khóa', className: 'border-2 border-ink bg-court-cover bg-hatch' },
     { label: 'Đang trả tiền', className: 'border-2 border-dashed border-ink bg-card' },
-    { label: 'Không nhận đơn (đã qua, đóng cửa)', className: 'border border-line bg-ground' },
+    {
+      label: 'Không nhận đơn (đã qua, đóng cửa)',
+      className: 'border border-muted-foreground bg-ground',
+    },
   ];
   return (
     <ul aria-label="Chú giải" className="type-caption flex flex-wrap gap-x-4 gap-y-1">

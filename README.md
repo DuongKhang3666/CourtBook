@@ -214,7 +214,7 @@ Dừng: `Ctrl+C`, rồi `pnpm db:down` (dữ liệu vẫn còn). Trả tiền th
 
 ## Giới hạn đã biết
 
-- VNPay tự gọi IPN chỉ thử được sau khi deploy (hoặc qua tunnel). Cho tới giờ IPN được kiểm bằng lời gọi giả lập có chữ ký.
+- VNPay tự gọi IPN chỉ thử được sau khi deploy (hoặc qua tunnel). Đã trả thử thật trên sandbox bằng thẻ test; kết quả có chữ ký của VNPay được chuyển tay vào IPN ở máy cá nhân.
 - Hoàn tiền làm thủ công: hệ thống chỉ ghi nhận, không gọi API hoàn của VNPay.
 - Gói miễn phí của Render ngủ khi rảnh, lần mở đầu chờ khoảng 1 phút.
 - Lọc theo quận gộp các quận trùng tên ở hai thành phố.

@@ -5,6 +5,7 @@ import { book, cookieFor, createCustomers, type Customer, freezeTime } from '../
 import { allWeek, api, createVenue, signUp, type TestApp } from '../catalog/helpers';
 import { createTestApp } from '../helpers/app';
 import { startPostgres } from '../helpers/postgres';
+import { DAY, RULES } from './booking-model';
 import { brokenRules, fakeVnpay, reportOf, sendIpn } from './payment-helpers';
 
 // The edges of a day and of a court that is no longer for sale. The random events of
@@ -154,20 +155,29 @@ describe('a blocked whole day', () => {
 describe('at midnight in Vietnam, 17:00 in UTC', () => {
   it.each([
     // One millisecond before Tuesday, its first hour is still to come, and Monday is day 0
-    ['2027-01-04T23:59:59.999', 201, '2027-01-18', '2027-01-19'],
-    ['2027-01-05T00:00:00', 409, '2027-01-19', '2027-01-20'],
-  ] as const)('%s: what can be taken moves on by one day', async (now, first, last, tooFar) => {
+    ['2027-01-04T23:59:59.999', '2027-01-04'],
+    ['2027-01-05T00:00:00', TUESDAY],
+  ])('%s: what can be taken moves on by one day', async (now, today) => {
     freezeTime(vietnam(now));
-    for (const take of [walkIn, (date: string, start: number) => block(date, start, start + 30)]) {
-      const atMidnight = await take(TUESDAY, 0);
-      expect(atMidnight.status).toBe(first);
-      if (first === 409) expect(atMidnight.body.code).toBe('TIME_IN_PAST');
-      else await (await owner()).post(`bookings/${atMidnight.body.id}/cancel`).expect(200);
+    const dayAfter = (days: number) =>
+      new Date(Date.parse(today) + days * DAY).toISOString().slice(0, 10);
+    const take = {
+      WALK_IN: (day: string, start: number) => walkIn(day, start),
+      BLOCK: (day: string, start: number) => block(day, start, start + 60),
+    };
+    for (const source of ['BLOCK', 'WALK_IN'] as const) {
+      const isTooLate = today === TUESDAY && RULES.takeUntil[source] === 'start';
+      const first = await take[source](TUESDAY, 0);
+      expect(first.status).toBe(isTooLate ? 409 : 201);
+      if (isTooLate) expect(first.body.code).toBe('TIME_IN_PAST');
+
+      // The last day until its last hour, and nothing of the one after it
+      const last = RULES.daysAhead[source];
+      expect((await take[source](dayAfter(last), 1380)).status).toBe(201);
+      expect((await take[source](dayAfter(last + 1), 0)).body.code).toBe('TOO_FAR_AHEAD');
+      // Free for the next one
+      await prisma.booking.deleteMany({ where: { courtId } });
     }
-    // The 14th day until its last hour, and nothing of the 15th
-    expect((await walkIn(last, 1380)).status).toBe(201);
-    expect((await walkIn(tooFar, 0)).body.code).toBe('TOO_FAR_AHEAD');
-    expect((await block(tooFar, 0, 1440)).body.code).toBe('TOO_FAR_AHEAD');
   });
 
   it('counts the last hour of a day and the first of the next on different days', async () => {

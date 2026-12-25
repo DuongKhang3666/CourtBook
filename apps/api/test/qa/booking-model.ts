@@ -10,6 +10,39 @@ const HALF_HOUR = 30 * MINUTE;
 export type Status =
   'PENDING_PAYMENT' | 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED' | 'EXPIRED';
 
+export type Source = 'ONLINE' | 'WALK_IN' | 'BLOCK';
+
+/** What VNPay says: paid, not paid, or paid but suspected of fraud. */
+export type Verdict = 'paid' | 'failed' | 'suspected';
+
+/**
+ * Decisions of the product owner that are one value each. The other files of these tests take them
+ * from here, so that a new decision changes one line.
+ */
+export const RULES = {
+  /** Hours can be taken as long as this end of them is still to come. */
+  takeUntil: { ONLINE: 'start', WALK_IN: 'start', BLOCK: 'start' } as Record<
+    Source,
+    'start' | 'end'
+  >,
+  /** The last day that can be taken, counted from today. */
+  daysAhead: { ONLINE: 14, WALK_IN: 14, BLOCK: 14 } as Record<Source, number>,
+  /** What a payment may be when VNPay reports that the money was taken. */
+  takesMoney: ['PENDING'],
+  noShowHours: 24,
+  ownerRefundPercent: 100,
+};
+
+/** The meaning of vnp_ResponseCode and vnp_TransactionStatus. */
+export function verdictOf(code: string, status: string): Verdict {
+  if (code === '07') return 'suspected';
+  return code === '00' && status === '00' ? 'paid' : 'failed';
+}
+
+/** 00:00 in Vietnam, 7 hours before UTC, of the day that contains this moment. */
+export const midnightOf = (moment: number) =>
+  Math.floor((moment + 7 * HOUR) / DAY) * DAY - 7 * HOUR;
+
 export type ModelCourt = {
   venue: number;
   /** Minutes after midnight. */
@@ -25,7 +58,7 @@ export type ModelPayment = { txnRef: string; amount: number; status: string; ref
 
 export type ModelBooking = {
   id: string;
-  source: 'ONLINE' | 'WALK_IN' | 'BLOCK';
+  source: Source;
   /** Only ONLINE. */
   customer?: number;
   court: number;
@@ -39,9 +72,6 @@ export type ModelBooking = {
 };
 
 type Time = Pick<ModelBooking, 'court' | 'start' | 'end'>;
-
-/** What VNPay says: paid, not paid, or paid but suspected of fraud (code 07). */
-export type Verdict = 'paid' | 'failed' | 'suspected';
 
 export class Model {
   bookings: ModelBooking[] = [];
@@ -75,8 +105,15 @@ export class Model {
     );
   }
 
-  private canTake(time: Time) {
-    return this.courts[time.court]!.isOn && time.start > this.now && this.isFree(time);
+  /** Whether these hours can be taken now. A customer also needs `hold` to agree. */
+  canTake(source: Source, time: Time) {
+    const lastMidnight = midnightOf(this.now) + RULES.daysAhead[source] * DAY;
+    return (
+      this.courts[time.court]!.isOn &&
+      time[RULES.takeUntil[source]] > this.now &&
+      time.start < lastMidnight + DAY &&
+      this.isFree(time)
+    );
   }
 
   priceOf({ court, start, end }: Time) {
@@ -98,7 +135,7 @@ export class Model {
       ({ court, start, end }) =>
         court === wanted.court && start === wanted.start && end === wanted.end,
     );
-    return same ?? (mine.length < 2 && this.canTake(wanted));
+    return same ?? (mine.length < 2 && this.canTake('ONLINE', wanted));
   }
 
   canPay(booking: ModelBooking) {
@@ -111,7 +148,8 @@ export class Model {
     const payment = booking?.payments.find((one) => one.txnRef === txnRef);
     if (!booking || !payment) return '01';
     if (payment.amount !== amount) return '04';
-    if (payment.status !== 'PENDING') return '02';
+    const open = verdict === 'failed' ? ['PENDING'] : RULES.takesMoney;
+    if (!open.includes(payment.status)) return '02';
     if (verdict === 'failed') {
       payment.status = 'FAILED';
       return '00';
@@ -147,13 +185,11 @@ export class Model {
 
   // ---- The owner and the admin ----
 
-  /** A customer at the counter, or blocked hours. */
-  canTakeAtOnce = (time: Time) => this.canTake(time);
-
-  /** Everything goes back. Not while the customer may be paying. */
+  /** Not while the customer may be paying. */
   cancelAsOwner(booking: ModelBooking): number {
     const isPossible = this.statusOf(booking) === 'CONFIRMED' && booking.start > this.now;
-    return this.close(booking, isPossible ? (this.depositOf(booking)?.amount ?? 0) : null);
+    const paid = this.depositOf(booking)?.amount ?? 0;
+    return this.close(booking, isPossible ? (paid * RULES.ownerRefundPercent) / 100 : null);
   }
 
   private close(booking: ModelBooking, refund: number | null): number {
@@ -174,7 +210,7 @@ export class Model {
       booking.source !== 'BLOCK' &&
       booking.state === 'BOOKED' &&
       this.now >= booking.start &&
-      this.now <= booking.end + 24 * HOUR;
+      this.now <= booking.end + RULES.noShowHours * HOUR;
     if (!isPossible) return 409;
     booking.state = 'MISSED';
     return 200;

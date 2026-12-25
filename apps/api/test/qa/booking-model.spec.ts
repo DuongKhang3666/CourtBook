@@ -12,7 +12,10 @@ import {
   Model,
   type ModelBooking,
   type ModelCourt,
+  RULES,
+  type Source,
   type Verdict,
+  verdictOf,
 } from './booking-model';
 import { brokenRules, fakeVnpay, type Outcome, reportOf, sendIpn } from './payment-helpers';
 import { randomFrom } from './random';
@@ -105,18 +108,17 @@ afterAll(async () => {
 const seen: Record<string, number> = {};
 const count = (what: string) => (seen[what] = (seen[what] ?? 0) + 1);
 
-const OUTCOMES: Record<Verdict, Outcome[]> = {
-  paid: [{ vnpCode: '00', vnpStatus: '00' }],
-  failed: [
-    { vnpCode: '24', vnpStatus: '00' },
-    { vnpCode: '00', vnpStatus: '02' },
-    { vnpCode: '51', vnpStatus: '02' },
-  ],
-  suspected: [
-    { vnpCode: '07', vnpStatus: '07' },
-    { vnpCode: '07', vnpStatus: '02' },
-  ],
-};
+const OUTCOMES: Outcome[] = [
+  { vnpCode: '00', vnpStatus: '00' },
+  { vnpCode: '24', vnpStatus: '00' },
+  { vnpCode: '00', vnpStatus: '02' },
+  { vnpCode: '51', vnpStatus: '02' },
+  { vnpCode: '07', vnpStatus: '07' },
+  { vnpCode: '07', vnpStatus: '02' },
+  { vnpCode: '00', vnpStatus: '07' },
+];
+const outcomesOf = (...verdicts: Verdict[]) =>
+  OUTCOMES.filter(({ vnpCode, vnpStatus }) => verdicts.includes(verdictOf(vnpCode, vnpStatus)));
 
 async function play(seed: number) {
   const random = randomFrom(seed);
@@ -129,7 +131,7 @@ async function play(seed: number) {
 
   /** Everything VNPay has said so far, exactly as it was sent. */
   const sent: string[] = [];
-  /** VNPay does not change its mind about a payment. */
+  /** What VNPay said last about a payment. */
   const verdicts = new Map<string, Verdict>();
   const payments = () => model.bookings.flatMap((booking) => booking.payments);
   // A cookie lasts 15 minutes, and here hours pass between two events
@@ -138,10 +140,17 @@ async function play(seed: number) {
   const online = () => model.bookings.filter(({ source }) => source === 'ONLINE');
   const today = () => Math.floor((model.now - MONDAY) / DAY);
 
-  function pickTime() {
+  function pickTime(source: Source) {
     const court = random(3);
-    const day = today() + random(3);
-    const startMinute = pick(STARTS[court]!)!;
+    // Sometimes the last day that is allowed, or the one after it
+    const isFar = random(15) === 0;
+    const day = today() + (isFar ? RULES.daysAhead[source] + random(2) : random(3));
+    const { open, close } = COURTS[court]!;
+    // Sometimes the customer is already there: these hours have begun, or are just over
+    const minuteNow = (model.now - MONDAY - today() * DAY) / MINUTE;
+    const begun = Math.floor(minuteNow / 30) * 30 - 30 * random(3);
+    const isBegun = random(4) === 0 && day === today() && begun >= open && begun + 60 <= close;
+    const startMinute = isBegun ? begun : pick(STARTS[court]!)!;
     const midnight = MONDAY + day * DAY;
     /** Not past midnight. */
     const time = (minutes: number) => {
@@ -154,9 +163,9 @@ async function play(seed: number) {
     return { court, day, midnight, time };
   }
 
-  /** Lets time pass, but never backwards. */
+  /** Lets time pass, but never backwards, nor until a booking of the week after next. */
   function waitUntil(moment: number): boolean {
-    if (moment <= model.now) return false;
+    if (moment <= model.now || moment > model.now + 5 * DAY) return false;
     jest.setSystemTime((model.now = moment));
     return true;
   }
@@ -218,7 +227,7 @@ async function play(seed: number) {
 
   const events: Record<string, () => Promise<string | undefined>> = {
     async hold() {
-      const { time, range } = pickTime().time(60 + 30 * random(2));
+      const { time, range } = pickTime('ONLINE').time(60 + 30 * random(2));
       const customer = random(3);
       const expected = model.hold({ ...time, customer });
       const { status, body } = await book(
@@ -243,28 +252,29 @@ async function play(seed: number) {
     },
 
     async 'walk-in'() {
-      const { time, range } = pickTime().time(60);
+      const { time, range } = pickTime('WALK_IN').time(60);
       if (time.end - time.start < HOUR) return;
-      const expected = model.canTakeAtOnce(time);
+      const expected = model.canTake('WALK_IN', time);
+      const when = time.end <= model.now ? 'over' : time.start <= model.now ? 'begun' : 'to come';
       const { status, body } = await (
         await as(users.owner)
       )
         .post(`owner/courts/${courts[time.court]!.id}/walk-ins`)
         .send({ ...range, customerName: 'Anh Tư' });
       expect(status).toBe(expected ? 201 : 409);
-      if (!expected) return 'walk-in false';
+      if (!expected) return `walk-in ${when} false`;
       const { total } = model.priceOf(time);
       expect([body.totalAmount, body.depositAmount]).toEqual([total, 0]);
       model.bookings.push({
         ...{ ...time, total, deposit: 0, id: body.id, source: 'WALK_IN' },
         ...{ holdEnds: 0, state: 'BOOKED', payments: [] },
       });
-      return 'walk-in true';
+      return `walk-in ${when} true`;
     },
 
     /** From half an hour up to the whole day. */
     async block() {
-      const picked = pickTime();
+      const picked = pickTime('BLOCK');
       const { open, close } = COURTS[picked.court]!;
       const isWholeDay = random(3) === 0;
       const short = picked.time(30 + 30 * random(4));
@@ -276,7 +286,7 @@ async function play(seed: number) {
         start: picked.midnight + range.startMinute * MINUTE,
         end: picked.midnight + range.endMinute * MINUTE,
       };
-      const expected = model.canTakeAtOnce(time);
+      const expected = model.canTake('BLOCK', time);
       const { status, body } = await (
         await as(users.owner)
       )
@@ -315,17 +325,21 @@ async function play(seed: number) {
       const waiting = payments().filter(({ status }) => status === 'PENDING');
       const payment = pick(random(4) > 0 ? waiting : payments());
       if (!payment) return;
+      // Only a failure can still turn into something else ("fail after success" is the other way)
+      const last = verdicts.get(payment.txnRef);
       const verdict =
-        verdicts.get(payment.txnRef) ??
-        pick(['paid', 'paid', 'paid', 'paid', 'failed', 'suspected'] as const)!;
+        last && last !== 'failed'
+          ? last
+          : pick(['paid', 'paid', 'paid', 'paid', 'failed', 'suspected'] as const)!;
       verdicts.set(payment.txnRef, verdict);
-      const query = reportOf({ ...payment, ...pick(OUTCOMES[verdict]) });
+      const query = reportOf({ ...payment, ...pick(outcomesOf(verdict)) });
       sent.push(query);
       const before = payment.status;
       const expected = model.settle(payment.txnRef, payment.amount, verdict);
       expect((await sendIpn(app, query)).body.RspCode).toBe(expected);
       const booking = model.bookings.find((one) => one.payments.includes(payment))!;
       const isLate = booking.holdEnds <= model.now;
+      if (before === 'FAILED') return `after a failure: ${verdict} ${expected}`;
       return before === 'PENDING'
         ? `${verdict} 00 ${payment.status}${isLate ? ' late' : ''}`
         : `${verdict} ${expected}`;
@@ -341,7 +355,7 @@ async function play(seed: number) {
     async 'fail after success'() {
       const payment = pick(payments().filter(({ status }) => status === 'SUCCESS'));
       if (!payment) return;
-      const query = reportOf({ ...payment, ...pick([...OUTCOMES.failed, ...OUTCOMES.suspected]) });
+      const query = reportOf({ ...payment, ...pick(outcomesOf('failed', 'suspected')) });
       expect((await sendIpn(app, query)).body.RspCode).toBe('02');
       return 'fail after success';
     },
@@ -408,7 +422,7 @@ async function play(seed: number) {
     async 'no-show at a limit'() {
       const booking = pick(model.bookings.filter(({ state }) => state === 'BOOKED'));
       if (!booking) return;
-      const limit = pick([booking.start, booking.end, booking.end + 24 * HOUR])!;
+      const limit = pick([booking.start, booking.end, booking.end + RULES.noShowHours * HOUR])!;
       if (!waitUntil(limit + random(3) - 1)) return;
       return miss(booking);
     },
@@ -537,6 +551,7 @@ async function play(seed: number) {
     history.push('the dashboard at the end');
     const days = today() + 3;
     await dashboard(0, days);
+    await dashboard(today(), Math.max(...Object.values(RULES.daysAhead)) + 2);
     for (const venue of [0, 1]) await dashboard(0, days, venue);
     for (let day = 0; day < days; day++) await dashboard(day, 1);
   } catch (error) {
@@ -578,6 +593,10 @@ it.each(Array.from({ length: SEQUENCES }, (_, index) => index + 1))(
 // Without this, a change to the events above could quietly stop testing the difficult cases
 it('has seen every kind of event', () => {
   process.stdout.write(`events: ${JSON.stringify(seen, Object.keys(seen).sort())}\n`);
+  // These two end in whatever way RULES says
+  for (const start of ['walk-in begun', 'after a failure: paid']) {
+    expect(Object.keys(seen).filter((name) => name.startsWith(start))).not.toEqual([]);
+  }
   const backTo = (who: string, percents: number[]) =>
     percents.map((percent) => `${who} cancels 200, ${percent}% of the deposit back`);
   expect(Object.keys(seen)).toEqual(
@@ -589,7 +608,14 @@ it('has seen every kind of event', () => {
       ...['customer cancels 200', 'customer cancels 409', ...backTo('customer', [100, 50, 0])],
       ...['owner cancels 200', 'owner cancels 409', ...backTo('owner', [100])],
       ...['customer cancels 409, 0% of the deposit back'],
-      ...['walk-in true', 'walk-in false', 'block', 'block a whole day', 'block false'],
+      ...[
+        'walk-in to come true',
+        'walk-in to come false',
+        'walk-in over false',
+        'block',
+        'block a whole day',
+        'block false',
+      ],
       ...['no-show 200 ONLINE CONFIRMED', 'no-show 200 ONLINE COMPLETED'],
       ...['no-show 200 WALK_IN COMPLETED', 'no-show 409 BLOCK COMPLETED'],
       ...['no-show 409 ONLINE COMPLETED', 'no-show 409 ONLINE CONFIRMED'],

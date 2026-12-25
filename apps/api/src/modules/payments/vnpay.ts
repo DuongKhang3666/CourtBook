@@ -1,4 +1,4 @@
-import type { VnpayCallback } from '@courtbook/shared';
+import { BUSINESS_ERROR_MESSAGES, type VnpayCallback } from '@courtbook/shared';
 import { HttpStatus, Logger } from '@nestjs/common';
 import type { Env } from '../../common/config/env';
 import { AppException } from '../../common/errors/app.exception';
@@ -38,8 +38,8 @@ function notConfigured(env: Env): AppException {
   const names = ['VNP_TMN_CODE', 'VNP_HASH_SECRET', 'VNP_PAY_URL', 'VNP_RETURN_URL'] as const;
   logger.error(`Not configured, missing: ${names.filter((name) => !env[name]).join(', ')}`);
   return new AppException(
-    'INTERNAL_ERROR',
-    'Thanh toán online đang tạm ngưng. Vui lòng thử lại sau.',
+    'PAYMENT_UNAVAILABLE',
+    BUSINESS_ERROR_MESSAGES.PAYMENT_UNAVAILABLE,
     HttpStatus.SERVICE_UNAVAILABLE,
   );
 }
@@ -83,18 +83,24 @@ function vnpayAddressOf(ipAddress: string): string {
   return address.length < 7 ? '127.0.0.1' : address;
 }
 
+/** Named like our columns, so that the rules below fit a call of VNPay and a saved payment. */
+type VnpayCodes = { responseCode: string | null; transactionStatus: string | null };
+
+export const codesOf = (callback: VnpayCallback): VnpayCodes => ({
+  responseCode: callback.vnp_ResponseCode,
+  transactionStatus: callback.vnp_TransactionStatus,
+});
+
+/** Both codes must be 00. One of them alone also occurs when the money did not arrive. */
+export const isPaid = ({ responseCode, transactionStatus }: VnpayCodes) =>
+  responseCode === '00' && transactionStatus === '00';
+
 /**
  * The money was taken, but VNPay suspects fraud (section 6.2 of the spec). vnp_ResponseCode 07 says
  * both. vnp_TransactionStatus 07 only says "suspected", so there the other code has to say "paid".
  */
-export const isPaidButSuspected = ({
-  vnp_ResponseCode: code,
-  vnp_TransactionStatus: status,
-}: VnpayCallback) => code === '07' || (code === '00' && status === '07');
-
-/** Both codes must be 00. One of them alone also occurs when the money did not arrive. */
-export const isPaid = (callback: VnpayCallback) =>
-  callback.vnp_ResponseCode === '00' && callback.vnp_TransactionStatus === '00';
+export const isPaidButSuspected = ({ responseCode, transactionStatus }: VnpayCodes) =>
+  responseCode === '07' || (responseCode === '00' && transactionStatus === '07');
 
 /**
  * Every `vnp_` parameter as it arrived. Not checked, see `hasValidSignature`.

@@ -247,23 +247,25 @@ model Booking {
 // One row per payment attempt.
 // SQL only: payments_one_success_per_booking, a unique index on booking_id where status is SUCCESS.
 model Payment {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingId     String        @map("booking_id") @db.Uuid
-  txnRef        String        @unique @map("txn_ref")
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId         String        @map("booking_id") @db.Uuid
+  txnRef            String        @unique @map("txn_ref")
   // Equals the deposit of the booking, not its total
-  amount        Int
-  status        PaymentStatus @default(PENDING)
+  amount            Int
+  status            PaymentStatus @default(PENDING)
   // Transaction number and response code from VNPay
-  providerTxnNo String?       @map("provider_txn_no")
-  responseCode  String?       @map("response_code")
-  refundAmount  Int           @default(0) @map("refund_amount")
-  paidAt        DateTime?     @map("paid_at") @db.Timestamptz
-  refundedAt    DateTime?     @map("refunded_at") @db.Timestamptz
+  providerTxnNo     String?       @map("provider_txn_no")
+  responseCode      String?       @map("response_code")
+  // vnp_TransactionStatus of the call that decided the status. Null before that, and for old rows.
+  transactionStatus String?       @map("transaction_status")
+  refundAmount      Int           @default(0) @map("refund_amount")
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz
+  refundedAt        DateTime?     @map("refunded_at") @db.Timestamptz
   // The admin who sent the money back. Null for refunds done before this column existed.
   // Needs a refunded_at (CHECK).
-  refundedById  String?       @map("refunded_by") @db.Uuid
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  refundedById      String?       @map("refunded_by") @db.Uuid
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   booking    Booking        @relation(fields: [bookingId], references: [id], onDelete: Restrict)
   refundedBy User?          @relation(fields: [refundedById], references: [id], onDelete: Restrict)

@@ -1,4 +1,5 @@
 import type { StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { AdminRefundListResponse } from '@courtbook/shared';
 import { SafeLogger } from '../../src/common/logging/safe-logger';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { api, createBooking, createVenue, dateIn, signUp, type TestApp } from '../catalog/helpers';
@@ -19,6 +20,7 @@ let app: TestApp;
 let prisma: PrismaService;
 let courtId: string;
 let owner: { id: string; cookie: string };
+let admin: { id: string; cookie: string };
 let customer: Customer;
 let other: Customer;
 
@@ -28,6 +30,7 @@ beforeAll(async () => {
   await app.listen(0);
   prisma = app.get(PrismaService);
   owner = await signUp(app, 'owner@example.test', 'OWNER');
+  admin = await signUp(app, 'admin@example.test', 'ADMIN');
   courtId = (await createVenue(app, owner.id)).courts[0]!.id;
   [customer, other] = (await createCustomers(app, 2)) as [Customer, Customer];
 }, 180_000);
@@ -390,6 +393,85 @@ describe('a payment that VNPay suspects', () => {
       .get('owner/reports/summary')
       .query({ from: day, to: day });
     expect(report.body).toMatchObject({ revenue: 0, bookingCount: 0 });
+  });
+});
+
+// All of them wait for the admin, but only some need a second look before the money is sent
+describe('the warning in the list of refunds', () => {
+  const report = (txnRef: string, code: string, status: string) =>
+    answer(success(txnRef, { vnp_ResponseCode: code, vnp_TransactionStatus: status }));
+  /** Whether the admin is warned about the only refund there is. */
+  const isSuspected = async () => {
+    const { body } = await api(app, admin.cookie).get('admin/refunds').expect(200);
+    const { items } = body as AdminRefundListResponse;
+    expect(items.map(({ status }) => status)).toEqual(['REFUND_PENDING']);
+    return items[0]!.isSuspected;
+  };
+
+  it.each([
+    ['07', '07'],
+    ['07', '00'],
+    ['00', '07'],
+  ])('is there for the codes %s and %s, also once it is refunded', async (code, status) => {
+    const { payment } = await unpaid();
+    expect(await report(payment.txnRef, code, status)).toBe('00');
+    expect(await isSuspected()).toBe(true);
+    const done = await api(app, admin.cookie).post(`admin/refunds/${payment.id}/complete`);
+    expect(done.body).toMatchObject({ status: 'REFUNDED', isSuspected: true });
+  });
+
+  it('is there when the suspicion comes after a failure', async () => {
+    const { payment } = await unpaid();
+    await report(payment.txnRef, '24', '02');
+    await report(payment.txnRef, '00', '07');
+    expect(await isSuspected()).toBe(true);
+  });
+
+  it('is not there for money that only came too late', async () => {
+    const { payment } = await unpaid({ status: 'EXPIRED', holdExpiresAt: minutesAgo(1) });
+    await createBooking(app, { courtId, userId: other.id }, dateIn(1), 1080, 1140);
+    await report(payment.txnRef, '00', '00');
+    expect(await isSuspected()).toBe(false);
+  });
+
+  it('is not there for a booking that was paid and then cancelled', async () => {
+    const { booking, payment } = await unpaid();
+    await report(payment.txnRef, '00', '00');
+    await api(app, customer.cookie).post(`bookings/${booking.id}/cancel`).expect(200);
+    expect(await isSuspected()).toBe(false);
+  });
+
+  // Only the call that took the money counts, not an earlier one
+  it('is not there when only the failure before it had a 07', async () => {
+    const { payment } = await unpaid({ status: 'CANCELLED' });
+    await report(payment.txnRef, '24', '07');
+    await report(payment.txnRef, '00', '00');
+    expect(await isSuspected()).toBe(false);
+  });
+
+  // payment_events is only a history: it is limited, and written after the payment is saved
+  describe('does not depend on payment_events', () => {
+    afterEach(() => prisma.$executeRaw`DROP TRIGGER IF EXISTS no_event ON payment_events`);
+
+    it('which a customer can fill by sending a signed failure again and again', async () => {
+      const { payment } = await unpaid();
+      for (let count = 0; count < 20; count++) await report(payment.txnRef, '24', '02');
+      await report(payment.txnRef, '00', '07');
+      expect(await prisma.paymentEvent.count({ where: { resultCode: '00' } })).toBe(1);
+      expect(await isSuspected()).toBe(true);
+    });
+
+    it('which may not be saved', async () => {
+      const { payment } = await unpaid();
+      await prisma.$executeRaw`
+        CREATE OR REPLACE FUNCTION no_event() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RAISE EXCEPTION 'broken on purpose'; END $$`;
+      await prisma.$executeRaw`
+        CREATE TRIGGER no_event BEFORE INSERT ON payment_events EXECUTE FUNCTION no_event()`;
+      expect(await report(payment.txnRef, '00', '07')).toBe('00');
+      expect(await prisma.paymentEvent.count()).toBe(0);
+      expect(await isSuspected()).toBe(true);
+    });
   });
 });
 

@@ -10,6 +10,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import type { Prisma } from '../../generated/prisma/client';
 import { foundOrThrow } from '../auth/ownership';
 import { refused } from '../bookings/booking-errors';
+import { isPaidButSuspected } from './vnpay';
 
 const REFUND_STATUSES: RefundStatus[] = [PaymentStatus.REFUND_PENDING, PaymentStatus.REFUNDED];
 
@@ -40,6 +41,7 @@ function toAdminRefund({ id, booking, ...payment }: RefundRow): AdminRefund {
     paidAt: payment.paidAt?.toISOString() ?? null,
     refundedAt: payment.refundedAt?.toISOString() ?? null,
     refundedBy: payment.refundedBy?.fullName ?? null,
+    isSuspected: isPaidButSuspected(payment),
     booking: {
       ...bookingFields,
       startAt: booking.startAt.toISOString(),

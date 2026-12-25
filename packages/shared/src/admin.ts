@@ -88,8 +88,10 @@ export const adminRefundSchema = z.object({
   txnRef: z.string(),
   /** Transaction number at VNPay, needed to look the payment up there. */
   providerTxnNo: z.string().nullable(),
-  /** From VNPay. 07 means that the money was taken but the payment looks like fraud. */
+  /** vnp_ResponseCode. To warn about fraud use `isSuspected`: this code alone can still be 00. */
   responseCode: z.string().nullable(),
+  /** VNPay took the money but suspects fraud, in either of its two codes (section 6.2). */
+  isSuspected: z.boolean(),
   status: refundStatusSchema,
   /** The deposit that was paid. */
   amount: moneySchema,

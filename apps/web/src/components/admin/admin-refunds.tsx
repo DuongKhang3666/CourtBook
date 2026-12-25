@@ -34,9 +34,6 @@ const EMPTY_TEXT: Record<RefundTab, string> = {
   all: 'Chưa có khoản hoàn tiền nào.',
 };
 
-/** VNPay took the money but suspects fraud (spec 6.2). */
-const suspected = (refund: AdminRefund) => refund.responseCode === '07';
-
 export function AdminRefunds() {
   const { tab, page } = parseRefunds(useSearchParams());
   const query = useAdminRefunds(REFUND_TABS.find((item) => item.slug === tab)!.status, page);
@@ -136,7 +133,7 @@ export function AdminRefunds() {
             <p>
               Đơn {chosen.booking.code}, mã giao dịch VNPay {chosen.providerTxnNo ?? 'không có'}.
             </p>
-            {suspected(chosen) && <p>VNPay nghi ngờ giao dịch này (mã 07).</p>}
+            {chosen.isSuspected && <p>VNPay nghi ngờ giao dịch này (mã 07).</p>}
             <p>Không hoàn tác được: khách sẽ thấy khoản này là đã hoàn.</p>
           </>
         )}
@@ -230,7 +227,7 @@ function RefundRow({
   return (
     <tr>
       <td className={`${cell} wrap-anywhere`}>
-        {suspected(refund) && (
+        {refund.isSuspected && (
           <p className="type-caption mb-1 inline-flex items-center gap-1 rounded-md border border-warning px-2 py-0.5 font-medium text-warning">
             <TriangleAlert aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
             VNPay nghi ngờ giao dịch

@@ -148,7 +148,10 @@ it.each(Object.keys(vnpayEnv))('starts without %s, and only paying answers 503',
   const booking = await hold();
   const response = await api(incomplete, customer.cookie).post(`bookings/${booking.id}/payments`);
   expect(response.status).toBe(503);
-  expect(response.body.message).toBe('Thanh toán online đang tạm ngưng. Vui lòng thử lại sau.');
+  expect(response.body).toMatchObject({
+    code: 'PAYMENT_UNAVAILABLE',
+    message: 'Thanh toán online đang tạm ngưng. Vui lòng thử lại sau.',
+  });
   // The names are for the log of the server, not for customers
   expect(JSON.stringify(response.body)).not.toContain('VNP_');
   expect(await prisma.payment.count()).toBe(0);

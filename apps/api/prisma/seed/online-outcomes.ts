@@ -10,6 +10,7 @@ type Outcome =
   | 'PAID_AFTER_RETRY'
   | 'PAID_TWICE'
   | 'PAID_TOO_LATE'
+  | 'PAID_UNDER_SUSPICION'
   | 'NO_SHOW'
   | 'CANCELLED_24H_BEFORE'
   | 'CANCELLED_6H_BEFORE'
@@ -18,6 +19,9 @@ type Outcome =
   | 'CANCELLED_UNPAID'
   | 'EXPIRED_AFTER_FAILURE'
   | 'EXPIRED_UNPAID';
+
+/** Rare, so it is not in the lists below: the first upcoming booking gets it, and no other. */
+export const FIRST_UPCOMING_OUTCOME: Outcome = 'PAID_UNDER_SUSPICION';
 
 // The seed goes through these lists again and again instead of choosing at random, so every
 // outcome is sure to appear.
@@ -84,7 +88,7 @@ export function playOutcome(
   const isPast = start < today;
   const latest = Math.min(start, today);
 
-  // When the customer pressed the button. The two special cases below choose another time.
+  // When the customer pressed the button. The special cases below choose another time.
   const created = random.time(latest - 5 * 24 * HOUR_MS, latest - 30 * MINUTE_MS).getTime();
 
   switch (outcome) {
@@ -117,6 +121,15 @@ export function playOutcome(
       const paidAt = start + 2 * MINUTE_MS;
       draft.holdFor(customer, lastMinute);
       draft.refund(draft.pay(lastMinute + 5 * MINUTE_MS, paidAt), 100, paidAt);
+      draft.expire();
+      break;
+    }
+
+    // The customer did not try again, so the hold ran out. Recent: the admin still has to act.
+    case 'PAID_UNDER_SUSPICION': {
+      const recently = random.time(today - 40 * HOUR_MS, today - 30 * MINUTE_MS).getTime();
+      draft.holdFor(customer, recently);
+      draft.payUnderSuspicion(recently + 2 * MINUTE_MS);
       draft.expire();
       break;
     }

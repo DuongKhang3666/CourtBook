@@ -88,6 +88,8 @@ courtbook/
 - Giờ bắt đầu và kết thúc phải rơi vào phút 00 hoặc 30.
 - Mỗi đơn dài 1–4 giờ, cho một sân, không qua nửa đêm.
 - Phải nằm trong giờ mở cửa, đặt trước tối đa 14 ngày, không đặt giờ đã qua.
+- Đơn tại quầy (`WALK_IN`) nhập được cả khi giờ đã bắt đầu, miễn là chưa kết thúc. Giá tính đủ cả khung giờ.
+- Khóa giờ (`BLOCK`) được đặt trước tối đa 90 ngày, để lên lịch sửa sân.
 
 ### Giá
 - Tiền là **số nguyên VND**, không dùng số thực.
@@ -151,8 +153,8 @@ COMPLETED ─ khách không đến, chưa quá 24 giờ sau trận ─> NO_SHOW
 | `venue_images` | id, venue_id, url, sort_order |
 | `courts` | id, venue_id, name, sport, is_active |
 | `price_rules` | id, court_id, day_type, start_minute, end_minute, price_per_hour |
-| `bookings` | xem SQL bên dưới; thêm code (unique), deposit_amount, customer_name, customer_phone, note, cancelled_at, cancel_reason, created_by, created_at, updated_at |
-| `payments` | id, booking_id, txn_ref (unique), amount, status, provider_txn_no, response_code, refund_amount, paid_at, refunded_at |
+| `bookings` | xem SQL bên dưới; thêm code (unique), deposit_amount, customer_name, customer_phone, note, cancelled_at, cancelled_by, cancel_reason, created_by, created_at, updated_at |
+| `payments` | id, booking_id, txn_ref (unique), amount, status, provider_txn_no, response_code, refund_amount, paid_at, refunded_at, refunded_by |
 | `payment_events` | id, payment_id (nullable), raw_payload (jsonb), signature_valid, result_code, received_at |
 | `reviews` (làm sau) | id, booking_id (unique), user_id, venue_id, rating 1–5, comment |
 
@@ -248,10 +250,10 @@ Tài khoản sandbox của người dùng dùng tên miền `sandbox.vnpaytest.v
 1. Kiểm tra chữ ký, sai thì trả `97`. So sánh bằng `timingSafeEqual`.
 2. Tìm và khóa `payment` theo `txn_ref` (`FOR UPDATE`), không có thì trả `01`.
 3. Số tiền không khớp thì trả `04`.
-4. Payment không còn `PENDING` thì trả `02`.
+4. Payment không còn `PENDING` thì trả `02`. Riêng payment đang `FAILED` mà nay VNPay báo đã trừ tiền (theo bước 5 hoặc mã `07` ở bước 6) thì xử lý tiếp như `PENDING`, để khách không mất tiền.
 5. Chỉ coi là thành công khi cả `vnp_ResponseCode` và `vnp_TransactionStatus` đều là `00`.
 6. Nếu thất bại: ghi `FAILED`, trả `00`. Đơn vẫn giữ chỗ đến hết hạn.
-   - Riêng mã `07` (đã trừ tiền nhưng nghi ngờ gian lận): không xác nhận đơn, payment thành `REFUND_PENDING`, hoàn 100%, để admin thấy và xử lý.
+   - Riêng mã `07` (đã trừ tiền nhưng nghi ngờ gian lận), hoặc `vnp_ResponseCode` là `00` mà `vnp_TransactionStatus` là `07`: không xác nhận đơn, payment thành `REFUND_PENDING`, hoàn 100%, để admin thấy và xử lý.
 7. Nếu thành công, khóa booking và xử lý:
 
 | Trạng thái đơn | Xử lý |

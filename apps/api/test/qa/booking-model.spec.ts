@@ -12,6 +12,7 @@ import {
   Model,
   type ModelBooking,
   type ModelCourt,
+  type ModelPayment,
   RULES,
   type Source,
   type Verdict,
@@ -56,7 +57,8 @@ let prisma: PrismaService;
 let venues: { id: string }[];
 let courts: { id: string }[];
 let customers: Customer[];
-let users: Record<'owner' | 'otherOwner' | 'admin', string>;
+let users: Record<'owner' | 'otherOwner', string>;
+let admins: { id: string; fullName: string }[];
 
 beforeAll(async () => {
   container = await startPostgres();
@@ -66,8 +68,13 @@ beforeAll(async () => {
   users = {
     owner: (await signUp(app, 'owner@example.test', 'OWNER')).id,
     otherOwner: (await signUp(app, 'other@example.test', 'OWNER')).id,
-    admin: (await signUp(app, 'admin@example.test', 'ADMIN')).id,
   };
+  admins = [];
+  for (const fullName of ['Admin Một', 'Admin Hai']) {
+    const { id } = await signUp(app, `admin-${admins.length}@example.test`, 'ADMIN');
+    await prisma.user.update({ where: { id }, data: { fullName } });
+    admins.push({ id, fullName });
+  }
   const created = [];
   for (const venue of [0, 1]) {
     const mine = COURTS.filter((court) => court.venue === venue);
@@ -175,16 +182,24 @@ async function play(seed: number) {
     const { body } = await (await asCustomer(booking)).get(`bookings/${booking.id}`);
     expect(body.status).toBe(model.statusOf(booking));
     expect(body.cancellation?.refundAmount ?? null).toBe(model.refundOf(booking));
+    expect(body.cancelledBy).toBe(booking.cancelledBy ?? null);
     return `look ${body.status}`;
   }
 
   async function cancel(booking: ModelBooking, by: 'customer' | 'owner') {
     const deposit = model.depositOf(booking);
+    const isPlaying = booking.start <= model.now && booking.end > model.now;
     const expected = by === 'owner' ? model.cancelAsOwner(booking) : model.cancel(booking);
     const who = by === 'owner' ? await as(users.owner) : await asCustomer(booking);
     const { status, body } = await who.post(`bookings/${booking.id}/cancel`);
     expect(status).toBe(expected);
-    if (status === 200) expect(body.status).toBe('CANCELLED');
+    // Of two who cancel, the first one stays in the books
+    if (status === 200) {
+      expect([body.status, body.cancelledBy]).toEqual(['CANCELLED', booking.cancelledBy]);
+    }
+    if (isPlaying && booking.source !== 'ONLINE') {
+      return `${by} cancels ${status} ${booking.source} that has begun`;
+    }
     const back =
       deposit && `, ${(deposit.refundAmount / deposit.amount) * 100}% of the deposit back`;
     return `${by} cancels ${status}${back ?? ''}`;
@@ -252,19 +267,27 @@ async function play(seed: number) {
     },
 
     async 'walk-in'() {
-      const { time, range } = pickTime('WALK_IN').time(60);
+      const { time, range } = pickTime('WALK_IN').time(60 + 30 * random(2));
       if (time.end - time.start < HOUR) return;
+      const { total } = model.priceOf(time);
+      const price = { totalAmount: total, depositAmount: 0, payAtVenueAmount: total };
+      const path = `owner/courts/${courts[time.court]!.id}/walk-ins`;
+
+      // The owner sees the price first, also when somebody else has the court
+      const quote = await (await as(users.owner)).post(`${path}/quote`).send(range);
+      expect(quote.status).toBe(model.isOffered('WALK_IN', time) ? 200 : 409);
+      if (quote.status === 200) expect(quote.body).toMatchObject(price);
+
       const expected = model.canTake('WALK_IN', time);
       const when = time.end <= model.now ? 'over' : time.start <= model.now ? 'begun' : 'to come';
       const { status, body } = await (
         await as(users.owner)
       )
-        .post(`owner/courts/${courts[time.court]!.id}/walk-ins`)
+        .post(path)
         .send({ ...range, customerName: 'Anh Tư' });
       expect(status).toBe(expected ? 201 : 409);
       if (!expected) return `walk-in ${when} false`;
-      const { total } = model.priceOf(time);
-      expect([body.totalAmount, body.depositAmount]).toEqual([total, 0]);
+      expect(body).toMatchObject(price);
       model.bookings.push({
         ...{ ...time, total, deposit: 0, id: body.id, source: 'WALK_IN' },
         ...{ holdEnds: 0, state: 'BOOKED', payments: [] },
@@ -433,10 +456,16 @@ async function play(seed: number) {
       if (!payment) return;
       const { id } = await prisma.payment.findUniqueOrThrow({ where: { txnRef: payment.txnRef } });
       const before = payment.status;
-      const expected = model.giveBack(payment);
-      const { status, body } = await (await as(users.admin)).post(`admin/refunds/${id}/complete`);
+      const admin = random(2);
+      const expected = model.giveBack(payment, admin);
+      const { status, body } = await (
+        await as(admins[admin]!.id)
+      ).post(`admin/refunds/${id}/complete`);
       expect(status).toBe(expected);
-      if (status === 200) expect(body.refundAmount).toBe(payment.refundAmount);
+      if (status === 200) {
+        const { refundAmount, refundedBy } = payment;
+        expect(body).toMatchObject({ refundAmount, refundedBy: admins[refundedBy!]!.fullName });
+      }
       return `give back ${status} ${before}`;
     },
 
@@ -570,16 +599,26 @@ async function expectSameState(model: Model) {
   const real = rows.map((row) => {
     const isOver = row.status === 'PENDING_PAYMENT' ? row.holdExpiresAt! : row.endAt;
     const status = (isOver.getTime() <= model.now && isBehind[row.status]) || row.status;
-    return [row.id, status, ...row.payments.map((p) => [p.txnRef, p.status, p.refundAmount])];
+    return [
+      row.id,
+      status,
+      row.cancelledById,
+      ...row.payments.map((p) => [p.txnRef, p.status, p.refundAmount, p.refundedById]),
+    ];
   });
+  const idOf = ({ cancelledBy, customer }: ModelBooking) =>
+    cancelledBy === 'OWNER' ? users.owner : cancelledBy ? customers[customer!]!.id : null;
+  const adminOf = ({ refundedBy }: ModelPayment) =>
+    refundedBy === undefined ? null : admins[refundedBy]!.id;
   const expected = [...model.bookings]
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((booking) => [
       booking.id,
       model.statusOf(booking),
+      idOf(booking),
       ...[...booking.payments]
         .sort((a, b) => (a.txnRef < b.txnRef ? -1 : 1))
-        .map((p) => [p.txnRef, p.status, p.refundAmount]),
+        .map((p) => [p.txnRef, p.status, p.refundAmount, adminOf(p)]),
     ]);
   expect(real).toEqual(expected);
   expect(await brokenRules(prisma)).toEqual([]);
@@ -593,10 +632,8 @@ it.each(Array.from({ length: SEQUENCES }, (_, index) => index + 1))(
 // Without this, a change to the events above could quietly stop testing the difficult cases
 it('has seen every kind of event', () => {
   process.stdout.write(`events: ${JSON.stringify(seen, Object.keys(seen).sort())}\n`);
-  // These two end in whatever way RULES says
-  for (const start of ['walk-in begun', 'after a failure: paid']) {
-    expect(Object.keys(seen).filter((name) => name.startsWith(start))).not.toEqual([]);
-  }
+  // RULES says how this one ends, and that is not decided yet
+  expect(Object.keys(seen).join()).toMatch(/owner cancels \d+ WALK_IN that has begun/);
   const backTo = (who: string, percents: number[]) =>
     percents.map((percent) => `${who} cancels 200, ${percent}% of the deposit back`);
   expect(Object.keys(seen)).toEqual(
@@ -609,6 +646,13 @@ it('has seen every kind of event', () => {
       ...['owner cancels 200', 'owner cancels 409', ...backTo('owner', [100])],
       ...['customer cancels 409, 0% of the deposit back'],
       ...[
+        'after a failure: paid 00',
+        'after a failure: suspected 00',
+        'after a failure: failed 02',
+      ],
+      ...[
+        'walk-in begun true',
+        'walk-in begun false',
         'walk-in to come true',
         'walk-in to come false',
         'walk-in over false',

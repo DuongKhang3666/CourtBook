@@ -21,21 +21,23 @@ export type Verdict = 'paid' | 'failed' | 'suspected';
  */
 export const RULES = {
   /** Hours can be taken as long as this end of them is still to come. */
-  takeUntil: { ONLINE: 'start', WALK_IN: 'start', BLOCK: 'start' } as Record<
+  takeUntil: { ONLINE: 'start', WALK_IN: 'end', BLOCK: 'start' } as Record<Source, 'start' | 'end'>,
+  /** The same for the owner who cancels. Not decided yet for a walk-in that has begun. */
+  ownerCancelsUntil: { ONLINE: 'start', WALK_IN: 'start', BLOCK: 'start' } as Record<
     Source,
     'start' | 'end'
   >,
   /** The last day that can be taken, counted from today. */
-  daysAhead: { ONLINE: 14, WALK_IN: 14, BLOCK: 14 } as Record<Source, number>,
+  daysAhead: { ONLINE: 14, WALK_IN: 14, BLOCK: 90 } as Record<Source, number>,
   /** What a payment may be when VNPay reports that the money was taken. */
-  takesMoney: ['PENDING'],
+  takesMoney: ['PENDING', 'FAILED'],
   noShowHours: 24,
   ownerRefundPercent: 100,
 };
 
 /** The meaning of vnp_ResponseCode and vnp_TransactionStatus. */
 export function verdictOf(code: string, status: string): Verdict {
-  if (code === '07') return 'suspected';
+  if (code === '07' || (code === '00' && status === '07')) return 'suspected';
   return code === '00' && status === '00' ? 'paid' : 'failed';
 }
 
@@ -54,7 +56,14 @@ export type ModelCourt = {
   since: number;
 };
 
-export type ModelPayment = { txnRef: string; amount: number; status: string; refundAmount: number };
+export type ModelPayment = {
+  txnRef: string;
+  amount: number;
+  status: string;
+  refundAmount: number;
+  /** The number of the admin who sent the money back. */
+  refundedBy?: number;
+};
 
 export type ModelBooking = {
   id: string;
@@ -68,6 +77,7 @@ export type ModelBooking = {
   deposit: number;
   holdEnds: number;
   state: 'WAITING' | 'BOOKED' | 'MISSED' | 'CANCELLED';
+  cancelledBy?: 'CUSTOMER' | 'OWNER';
   payments: ModelPayment[];
 };
 
@@ -105,16 +115,18 @@ export class Model {
     );
   }
 
-  /** Whether these hours can be taken now. A customer also needs `hold` to agree. */
-  canTake(source: Source, time: Time) {
+  /** Whether these hours have a price now. Somebody else may have them. */
+  isOffered(source: Source, time: Time) {
     const lastMidnight = midnightOf(this.now) + RULES.daysAhead[source] * DAY;
     return (
       this.courts[time.court]!.isOn &&
       time[RULES.takeUntil[source]] > this.now &&
-      time.start < lastMidnight + DAY &&
-      this.isFree(time)
+      time.start < lastMidnight + DAY
     );
   }
+
+  /** Whether these hours can be taken now. A customer also needs `hold` to agree. */
+  canTake = (source: Source, time: Time) => this.isOffered(source, time) && this.isFree(time);
 
   priceOf({ court, start, end }: Time) {
     const { pricePerHour } = this.courts[court]!;
@@ -180,22 +192,29 @@ export class Model {
 
   /** The customer cancels. Like all of the following, it returns the HTTP status. */
   cancel(booking: ModelBooking): number {
-    return this.close(booking, this.refundOf(booking));
+    return this.close(booking, 'CUSTOMER', this.refundOf(booking));
   }
 
   // ---- The owner and the admin ----
 
   /** Not while the customer may be paying. */
   cancelAsOwner(booking: ModelBooking): number {
-    const isPossible = this.statusOf(booking) === 'CONFIRMED' && booking.start > this.now;
+    const isPossible =
+      this.statusOf(booking) === 'CONFIRMED' &&
+      booking[RULES.ownerCancelsUntil[booking.source]] > this.now;
     const paid = this.depositOf(booking)?.amount ?? 0;
-    return this.close(booking, isPossible ? (paid * RULES.ownerRefundPercent) / 100 : null);
+    return this.close(
+      booking,
+      'OWNER',
+      isPossible ? (paid * RULES.ownerRefundPercent) / 100 : null,
+    );
   }
 
-  private close(booking: ModelBooking, refund: number | null): number {
+  private close(booking: ModelBooking, by: 'CUSTOMER' | 'OWNER', refund: number | null): number {
     if (booking.state === 'CANCELLED') return 200; // a second click changes nothing
     if (refund === null) return 409;
     booking.state = 'CANCELLED';
+    booking.cancelledBy = by;
     const deposit = this.depositOf(booking);
     if (deposit && refund > 0) {
       deposit.status = 'REFUND_PENDING';
@@ -216,8 +235,11 @@ export class Model {
     return 200;
   }
 
-  giveBack(payment: ModelPayment): number {
-    if (payment.status === 'REFUND_PENDING') payment.status = 'REFUNDED';
+  giveBack(payment: ModelPayment, admin: number): number {
+    if (payment.status === 'REFUND_PENDING') {
+      payment.status = 'REFUNDED';
+      payment.refundedBy = admin;
+    }
     return payment.status === 'REFUNDED' ? 200 : 409;
   }
 

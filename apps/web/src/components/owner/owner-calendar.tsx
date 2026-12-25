@@ -254,13 +254,7 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
               >
                 <ChevronLeft aria-hidden="true" />
               </Button>
-              <Input
-                type="date"
-                aria-label="Ngày"
-                className="w-40 min-w-0 shrink"
-                value={state.date}
-                onChange={(event) => event.target.value && show({ date: event.target.value })}
-              />
+              <DateInput value={state.date} onPick={(date) => show({ date })} />
               <Button
                 variant="outline"
                 size="icon"
@@ -351,6 +345,28 @@ function VenueCalendar({ venues }: { venues: Venue[] }) {
         </>
       )}
     </>
+  );
+}
+
+/**
+ * A date typed by hand passes through half typed values, such as the year 0002. The input keeps
+ * those itself: writing the old date back would break the typing.
+ */
+function DateInput({ value, onPick }: { value: string; onPick: (date: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <Input
+      type="date"
+      aria-label="Ngày"
+      className="w-40 min-w-0 shrink"
+      value={typed ?? value}
+      onChange={(event) => {
+        const date = event.target.value;
+        setTyped(date);
+        if (date >= '2000') onPick(date);
+      }}
+      onBlur={() => setTyped(null)}
+    />
   );
 }
 

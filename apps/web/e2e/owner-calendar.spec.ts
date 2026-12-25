@@ -220,3 +220,36 @@ test('on a small phone the calendar shows one court and one day, and the form is
   expect(await pageWidth(page)).toBeLessThanOrEqual(1280);
   await expect(page).not.toHaveURL(/view=week/);
 });
+
+test('the calendar catches up, keeps the courts that are off, and takes a typed date', async ({
+  page,
+  court,
+}) => {
+  const venueId = await openCalendar(page);
+  await expect(cell(page, court, '16:00')).toHaveAccessibleName(/còn trống$/);
+
+  // Coming back to the tab reads the calendar again
+  await walkIn(page, court, 960);
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(cell(page, court, '16:00')).toHaveAccessibleName(/đơn tại quầy, Khách Quầy/);
+
+  const off = await page.request.patch(`/api/v1/owner/courts/${court.id}`, {
+    headers: { Origin: WEB_URL },
+    data: { isActive: false },
+  });
+  expect(off.ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('row', { name: new RegExp(court.name) })).toContainText('(đã tắt)');
+  await expect(cell(page, court, '16:00')).toHaveAccessibleName(/Khách Quầy/);
+  // Marked as unavailable, yet still pressable: pressing says why
+  await cell(page, court, '15:00').click({ force: true });
+  await expect(page.getByText('Sân đã tắt hoặc cơ sở không hoạt động')).toBeVisible();
+
+  // Month, day, year, as this browser orders them
+  const [year, month, day] = daysFromToday(-1).split('-');
+  await page.getByLabel('Ngày', { exact: true }).focus();
+  await page.keyboard.type(`${month}${day}${year}`);
+  await expect(page).toHaveURL(`/owner/calendar?venue=${venueId}&date=${daysFromToday(-1)}`);
+  await page.locator('[data-slot-cell][aria-label$=", đã qua"]').first().click({ force: true });
+  await expect(page.getByText('Giờ này đã qua.')).toBeVisible();
+});
